@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#211f1b">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="description" content="《纽约首富》——一款反向增量叙事游戏。继承十个亿，在一百八十天内花光它。不能刻意浪费，不能离开曼哈顿。">
+  <title>纽约首富 · New York's Richest</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="grain" aria-hidden="true"></div>
+
+  <header id="topbar" class="topbar hidden">
+    <button class="brand-mini" id="brand-home" aria-label="返回标题">纽约首富</button>
+    <div class="topbar-day"><span class="day-dot"></span><span id="topbar-day">第 1 天</span></div>
+    <div class="topbar-actions">
+      <button id="btn-sound" class="icon-btn" aria-label="关闭声音" title="声音">♪</button>
+      <button id="btn-help" class="icon-btn" aria-label="玩法说明" title="玩法说明">?</button>
+      <button id="btn-menu" class="icon-btn" aria-label="菜单" title="菜单">☰</button>
+    </div>
+  </header>
+
+  <main id="app">
+    <section id="screen-title" class="screen title-screen active">
+      <div class="title-bg"><img src="assets/office.jpg" alt="雨夜中的曼哈顿办公室"></div>
+      <div class="title-shade"></div>
+      <div class="title-layout">
+        <div class="title-copy">
+          <div class="title-kicker"><span></span> 一份来自火星的遗嘱 <span></span></div>
+          <h1 class="game-title"><span>纽约</span><br>首富</h1>
+          <div class="title-en">NEW YORK'S RICHEST</div>
+          <p class="title-tagline">让数字掉下去，<br>比让它涨上来更难，不是吗？</p>
+          <div class="title-rule"></div>
+          <p class="title-premise">你继承了十个亿。<br>一百八十天，账户必须归零，一分不剩。</p>
+          <div class="title-actions">
+            <button id="btn-new" class="btn btn-primary btn-xl">开始新的遗嘱 <span>→</span></button>
+            <button id="btn-continue" class="btn btn-ghost hidden">继续上次的败家</button>
+          </div>
+          <div class="title-links">
+            <button id="btn-meta" class="text-btn">天赋与图鉴</button>
+            <span>·</span>
+            <button id="btn-how" class="text-btn">怎么玩</button>
+            <span>·</span>
+            <button id="btn-credits" class="text-btn">关于这个世界</button>
+          </div>
+        </div>
+        <aside class="mode-panel">
+          <div class="mode-panel-head">
+            <span class="eyebrow">THE WILL</span>
+            <h2>选择您的葬礼规格</h2>
+            <p>期限越短，每一天越像一场小型心脏病。</p>
+          </div>
+          <div id="mode-list" class="mode-list"></div>
+          <div class="mode-foot">
+            <div><span>永久天赋</span><strong id="title-talent-points">0</strong></div>
+            <div><span>已收集结局</span><strong id="title-ending-count">0 / 14</strong></div>
+            <div><span>已见阴谋论</span><strong id="title-conspiracy-count">0 / 15</strong></div>
+          </div>
+          <p class="mode-warning">注意：这是一个架空世界。所有现实人物均已脱敏，所有地狱笑话均属故意。</p>
+        </aside>
+      </div>
+      <div class="title-stamp" aria-hidden="true">180<br><span>DAYS</span><br>TO ZERO</div>
+      <div class="title-footer">MANHATTAN · 2026 · 请勿过桥</div>
+    </section>
+
+    <section id="screen-intro" class="screen intro-screen">
+      <div class="intro-bg"><img src="assets/office.jpg" alt="雨夜律所"></div>
+      <div class="intro-shade"></div>
+      <div class="intro-portrait" id="intro-portrait"><img src="assets/lawyer.jpg" alt="律师"></div>
+      <div class="dialogue-wrap">
+        <div class="dialogue-box">
+          <div class="dialogue-topline"><span id="intro-chapter">序章 · 一份非常远的亲戚</span><span id="intro-count">01 / 10</span></div>
+          <div class="dialogue-speaker" id="intro-speaker">律师</div>
+          <p id="intro-text" class="dialogue-text"></p>
+          <div id="intro-choices" class="dialogue-choices"></div>
+          <div class="dialogue-controls">
+            <button id="btn-intro-skip" class="text-btn">跳过剧情</button>
+            <button id="btn-intro-next" class="btn btn-primary">继续 <span>▸</span></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="screen-desk" class="screen desk-screen">
+      <div class="desk-bg"><img src="assets/office.jpg" alt="曼哈顿办公室"></div>
+      <div class="desk-shade"></div>
+      <div class="desk-stats">
+        <div class="stat-balance">
+          <span class="stat-label">账户总资产</span>
+          <strong id="stat-balance">$1,000,000,000</strong>
+          <span id="stat-breakdown" class="stat-sub">现金 $1,000,000,000 · 持仓 $0</span>
+        </div>
+        <div class="stat-burn">
+          <span class="stat-label">今日燃烧率</span>
+          <strong id="stat-burn">$5,560,000</strong>
+          <span class="stat-sub">红色是成绩，进账是坏消息</span>
+        </div>
+        <div class="stat-progress">
+          <div class="progress-label"><span>遗产燃烧进度</span><strong id="stat-progress-text">0.0%</strong></div>
+          <div class="progress-track"><div id="stat-progress-bar" class="progress-fill"></div></div>
+          <span id="stat-remaining" class="stat-sub">剩余 180 天</span>
+        </div>
+        <div class="stat-resources">
+          <div><span>行动点</span><strong id="stat-ap">5 / 5</strong></div>
+          <div><span>精力</span><strong id="stat-energy">8 / 10</strong></div>
+          <div><span>负债</span><strong id="stat-debt">$0</strong></div>
+        </div>
+      </div>
+
+      <div class="desk-content">
+        <button id="desk-computer" class="desk-object computer-object">
+          <span class="object-label">01 / 电脑</span>
+          <span class="monitor"><span class="monitor-screen"><i></i><i></i><i></i><i></i><i></i></span><span class="monitor-stand"></span></span>
+          <span class="object-name">读报 · 行情 · 项目</span>
+          <span class="object-hint">信息要您去拿，节奏由您控制</span>
+          <span id="computer-badge" class="object-badge hidden">新消息</span>
+        </button>
+
+        <div class="desk-report">
+          <div class="report-pin"></div>
+          <div class="report-head"><span>办公桌汇报</span><span id="report-day">DAY 001</span></div>
+          <div class="report-body">
+            <div id="report-avatar" class="report-avatar">温</div>
+            <div class="report-copy">
+              <strong id="report-name">温思罗普三世</strong>
+              <p id="report-quote">“花钱是一件非常不得体的事情，但为您记账，例外。”</p>
+            </div>
+          </div>
+          <button id="btn-report" class="report-btn">听汇报 <span>→</span></button>
+        </div>
+
+        <button id="desk-phone" class="desk-object phone-object">
+          <span class="object-label">02 / 手机</span>
+          <span class="phone-shape"><span class="phone-speaker"></span><span class="phone-screen"><i></i><i></i><i></i></span><span class="phone-home"></span></span>
+          <span class="object-name">来电 · 消息 · 麻烦</span>
+          <span class="object-hint">信息来找您，节奏由系统控制</span>
+          <span id="phone-badge" class="object-badge hidden">3</span>
+        </button>
+      </div>
+
+      <div class="desk-ticker"><span class="ticker-label">快讯</span><div id="desk-ticker-text"></div></div>
+
+      <div class="desk-actions">
+        <button id="btn-map" class="btn btn-paper"><span class="btn-icon">⌖</span> 外出地图 <small id="map-ap-hint">5 AP</small></button>
+        <button id="btn-charity" class="btn btn-paper"><span class="btn-icon">♡</span> 慈善捐赠</button>
+        <div class="time-controls">
+          <button id="btn-pause" class="time-btn" aria-label="暂停">Ⅱ</button>
+          <button class="time-btn active" data-speed="1">1×</button>
+          <button class="time-btn" data-speed="3">3×</button>
+        </div>
+        <button id="btn-end-day" class="btn btn-danger">结束今天 <span>撕日历</span></button>
+      </div>
+      <div class="day-timer"><div id="day-timer-fill"></div></div>
+    </section>
+
+    <section id="screen-map" class="screen map-screen">
+      <div class="section-head">
+        <button class="back-btn" data-back>← 返回办公室</button>
+        <div><span class="eyebrow">MANHATTAN IS AN ISLAND</span><h2>今晚去哪花钱？</h2></div>
+        <div class="map-resources"><span>行动点 <strong id="map-ap">5</strong></span><span>精力 <strong id="map-energy">8</strong></span></div>
+      </div>
+      <div class="map-layout">
+        <div class="map-canvas" id="manhattan-map">
+          <svg viewBox="0 0 600 760" role="img" aria-label="曼哈顿地图">
+            <defs>
+              <pattern id="water" width="34" height="34" patternUnits="userSpaceOnUse"><path d="M0 17 Q8 11 17 17 T34 17" fill="none" stroke="#8ba7ad" stroke-width="1" opacity=".35"/></pattern>
+              <filter id="islandShadow"><feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#1b3438" flood-opacity=".25"/></filter>
+            </defs>
+            <rect width="600" height="760" fill="#b9ced0"/>
+            <rect width="600" height="760" fill="url(#water)"/>
+            <text x="70" y="390" fill="#6d8f95" font-size="22" letter-spacing="8" transform="rotate(-90 70 390)">HUDSON RIVER</text>
+            <text x="540" y="390" fill="#6d8f95" font-size="22" letter-spacing="8" transform="rotate(90 540 390)">EAST RIVER</text>
+            <path d="M250 30 L345 30 L365 120 L350 220 L370 310 L350 400 L365 500 L345 610 L320 710 L280 730 L255 620 L235 510 L250 400 L230 300 L245 210 L230 110 Z" fill="#e8dfc8" stroke="#7d735e" stroke-width="3" filter="url(#islandShadow)"/>
+            <g stroke="#c9bda4" stroke-width="2" opacity=".8">
+              <path d="M245 110 L350 120 M235 210 L350 220 M250 300 L370 310 M250 400 L350 400 M255 500 L365 500 M255 610 L345 610"/>
+              <path d="M280 40 L280 710 M315 40 L320 710 M265 200 L350 210 M260 400 L360 410 M265 520 L355 530"/>
+            </g>
+            <rect x="272" y="330" width="58" height="105" rx="4" fill="#9caf83" opacity=".85"/>
+            <text x="301" y="385" text-anchor="middle" fill="#43533a" font-size="13">中央公园</text>
+            <path d="M250 730 Q400 760 520 700" fill="none" stroke="#8a7d66" stroke-width="8"/>
+            <path d="M350 30 Q470 80 520 160" fill="none" stroke="#8a7d66" stroke-width="8"/>
+            <text x="420" y="745" fill="#7d735e" font-size="13">布鲁克林 · 律师说别过去</text>
+            <text x="420" y="95" fill="#7d735e" font-size="13">皇后区 · 也别过去</text>
+          </svg>
+          <div id="map-nodes" aria-label="曼哈顿可前往地点"></div>
+          <div class="map-compass">N<br>↑</div>
+        </div>
+        <aside class="map-detail" id="map-detail">
+          <div class="map-detail-empty"><span>⌖</span><h3>选一个地方</h3><p>曼哈顿不大，但每一个街区都能花掉一笔像样的钱。</p></div>
+        </aside>
+      </div>
+    </section>
+
+    <section id="screen-bill" class="screen bill-screen">
+      <div class="bill-paper">
+        <div class="bill-hole"></div>
+        <header class="bill-header">
+          <div><span class="eyebrow">THE MANHATTAN LEDGER</span><h2>每日账单</h2><p id="bill-date">DAY 001 · 星期一</p></div>
+          <div class="bill-seal">已<br>结<br>算</div>
+        </header>
+        <div class="bill-target"><span>今日目标</span><strong id="bill-target">$5,560,000</strong><small>花掉它，别问为什么。</small></div>
+        <div class="bill-columns">
+          <div><h3>支出明细 <small>红色是成绩</small></h3><div id="bill-expenses" class="bill-lines"></div></div>
+          <div><h3>进账明细 <small>不体面的附注</small></h3><div id="bill-incomes" class="bill-lines income-lines"></div></div>
+        </div>
+        <div class="bill-net">
+          <span>今日净燃烧</span>
+          <strong id="bill-net">$0</strong>
+          <div id="bill-rate" class="bill-rate">达成率 0%</div>
+        </div>
+        <div id="bill-stamp" class="bill-stamp hidden">超额完成</div>
+        <footer class="bill-footer"><span>剩余应花遗产 <strong id="bill-remaining">$1,000,000,000</strong></span><span>明日目标 <strong id="bill-tomorrow">$5,560,000</strong></span></footer>
+        <button id="btn-bill-next" class="btn btn-primary btn-wide">确认账单，领取今日天赋 <span>→</span></button>
+      </div>
+    </section>
+
+    <section id="screen-talent" class="screen talent-screen">
+      <div class="talent-head"><span class="eyebrow">DAILY ROGUELIKE</span><h2>今天，上天赐你一种花钱方式</h2><p>三选一。只在本局生效，可叠加。是的，朋友，运气也是实力的一部分。</p></div>
+      <div id="talent-cards" class="talent-cards"></div>
+      <div class="talent-foot">天赋将在本周目结束后清空，永久天赋值会留给下一局。</div>
+    </section>
+
+    <section id="screen-ending" class="screen ending-screen">
+      <div class="ending-bg"><img src="assets/hero.jpg" alt="马爱国"></div>
+      <div class="ending-shade"></div>
+      <div class="ending-card">
+        <span id="ending-type" class="eyebrow">ENDING</span>
+        <h1 id="ending-title">潇洒散尽</h1>
+        <p id="ending-sub" class="ending-sub"></p>
+        <div class="ending-rule"></div>
+        <p id="ending-desc" class="ending-desc"></p>
+        <div id="ending-stats" class="ending-stats"></div>
+        <div id="ending-reward" class="ending-reward"></div>
+        <div id="ending-actions" class="ending-actions"><button id="btn-restart" class="btn btn-primary">再来一局</button><button id="btn-ending-home" class="btn btn-ghost">返回标题</button></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="modal-root"></div>
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+  <div id="phone-call" class="phone-call hidden"></div>
+
+  <script src="data.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
