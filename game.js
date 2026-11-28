@@ -134,6 +134,9 @@
     s.marketBoosts = s.marketBoosts || [];
     s.auctionOwned = s.auctionOwned || [];
     s.visitedToday = s.visitedToday || {};
+    s.dailyActions = s.dailyActions && s.dailyActions.day === s.day ? s.dailyActions : { day: s.day, total: 0, used: {} };
+    s.dailyActions.total = s.dailyActions.total || 0;
+    s.dailyActions.used = s.dailyActions.used || {};
     s.researchTip = s.researchTip || null;
     s._finalEventShown = !!s._finalEventShown;
     s.projects = (s.projects || []).map(p => Object.assign({ assigned: [] }, p));
@@ -175,7 +178,47 @@
   function energyLevel() { return (meta.upgrades.energy || 0) + runTalentLevel('energy'); }
   function maxAP() { return 5 + runTalentLevel('ap') + (state.energy >= 8 ? 1 : 0) - (state.energy <= 2 ? 1 : 0); }
   function maxSlots() { return 3 + (meta.upgrades.slots || 0); }
+  function maxDailyActions() { return 7 + runTalentLevel('ap'); }
+  function maxActiveProjects() { return Math.min(4, 2 + Math.floor(talentCount() / 3)); }
   function feeRate() { return 0.001 * (runTalentLevel('fee') >= 2 ? 0.25 : runTalentLevel('fee') === 1 ? 0.5 : 1); }
+
+  function syncDailyActions() {
+    if (!state.dailyActions || state.dailyActions.day !== state.day) {
+      state.dailyActions = { day: state.day, total: 0, used: {} };
+    }
+    state.dailyActions.total = state.dailyActions.total || 0;
+    state.dailyActions.used = state.dailyActions.used || {};
+    return state.dailyActions;
+  }
+
+  function canUseAction(apCost, key, limit = Infinity) {
+    const actions = syncDailyActions();
+    if (state.ap < apCost) {
+      toast(`行动点不足：需要 ${apCost} AP，当前 ${Math.floor(state.ap)} AP。`, 'bad');
+      return false;
+    }
+    if (actions.total >= maxDailyActions()) {
+      toast(`今日操作已达 ${maxDailyActions()} 次上限。剩余时间请留给账单。`, 'bad');
+      return false;
+    }
+    if ((actions.used[key] || 0) >= limit) {
+      toast('这项安排今天已经做过了。律师不允许加班，也不允许重复买单。', 'bad');
+      return false;
+    }
+    return true;
+  }
+
+  function useAction(apCost, key) {
+    const actions = syncDailyActions();
+    state.ap = Math.max(0, state.ap - apCost);
+    actions.total++;
+    actions.used[key] = (actions.used[key] || 0) + 1;
+    updateHUD();
+  }
+
+  function actionCount(key) {
+    return syncDailyActions().used[key] || 0;
+  }
 
   function createState(modeId) {
     const mode = D.modes.find(m => m.id === modeId) || D.modes[1];
@@ -226,6 +269,7 @@
       violations: 0,
       exemptions: startingTalents.exempt || 0,
       visitedToday: {},
+      dailyActions: { day: 1, total: 0, used: {} },
       bitesToday: 0,
       callToday: false,
       eventToday: false,
@@ -426,6 +470,7 @@
     $('#stat-progress-bar').style.width = burnProgress() + '%';
     $('#stat-remaining').textContent = `剩余 ${remainingDays()} 天`;
     $('#stat-ap').textContent = `${Math.floor(state.ap)} / ${maxAP()}`;
+    $('#stat-ap').title = `今日操作 ${syncDailyActions().total}/${maxDailyActions()} · 进行中项目 ${state.projects.length}/${maxActiveProjects()}`;
     $('#stat-energy').textContent = `${Math.floor(state.energy)} / 10`;
     $('#stat-debt').textContent = money(state.debt);
     $('#topbar-day').textContent = `第 ${state.day} 天 / ${state.days}`;
@@ -437,6 +482,10 @@
     $('#desk-phone').classList.toggle('ringing', !!state.call);
     if ($('#map-ap')) $('#map-ap').textContent = Math.floor(state.ap);
     if ($('#map-energy')) $('#map-energy').textContent = Math.floor(state.energy);
+    if ($('#mobile-ap')) $('#mobile-ap').textContent = `${Math.floor(state.ap)} / ${maxAP()}`;
+    if ($('#mobile-energy')) $('#mobile-energy').textContent = `${Math.floor(state.energy)} / 10`;
+    if ($('#mobile-actions')) $('#mobile-actions').textContent = `${syncDailyActions().total} / ${maxDailyActions()}`;
+    if ($('#mobile-projects')) $('#mobile-projects').textContent = `${state.projects.length} / ${maxActiveProjects()}`;
     if (!state.settling && !state.billPending && !state.ended && balance() <= 1 && balance() > -1 && Math.abs(balance() - spendableBalance()) <= 1) {
       state.billPending = true;
       setTimeout(finalBinge, 350);
@@ -585,9 +634,10 @@
         <div class="help-grid">
           <div class="help-card"><h4>目标</h4><p>在期限内把账户总资产降到零。现金和持仓市值都算资产，投资只是换了一种形式持有它。</p></div>
           <div class="help-card"><h4>两条规则</h4><p>不能刻意浪费，不能离开曼哈顿。律师会质询可疑操作，说服失败扣三天。</p></div>
-          <div class="help-card"><h4>每天做什么</h4><p>读报、看行情、雇人、委派项目、外出消费，然后结束今天。账单之后三选一抽天赋。</p></div>
+          <div class="help-card"><h4>每天做什么</h4><p>读报免费；交易、招聘、送礼、项目、拍卖、慈善和外出消费消耗 AP。每日默认 7 次操作，进行中项目最多 2 个，团队扩大后可提升到 4 个。</p></div>
+          <div class="help-card"><h4>行动点与次数</h4><p>每项操作无论消耗多少 AP，都只计 1 次日程。餐厅每口 1 AP、每天最多 2 口；交易每天最多 3 次。行动点或次数耗尽后，结束今天即可恢复。</p></div>
           <div class="help-card"><h4>颜色的价值观</h4><p>红色是燃烧、是成绩。进账用灰色显示，因为那是坏消息。市场上涨也是坏消息。</p></div>
-          <div class="help-card"><h4>保底路线</h4><p>高级餐厅每口花掉当前资产的 3%。不看新闻也能通关，只是会有点撑。</p></div>
+          <div class="help-card"><h4>保底路线</h4><p>高级餐厅每口花掉当前资产的 3.35%，每口 1 AP，每天最多两口。不看新闻也能通关，只是会有点撑。</p></div>
           <div class="help-card"><h4>失败也有收获</h4><p>周目结束按燃烧比例发放永久天赋值。下一局可以升级胃口、精力和人才上限。</p></div>
           <div class="help-card"><h4>人物与地点支线</h4><p>人才卡片里的“聊聊近况”和每个地点的首次打卡都有独立选择。某些选择会改变结局，某些只会让律师更头疼。</p></div>
           <div class="help-card"><h4>声望与曝光</h4><p>声望影响项目、竞选和公众评价；曝光会带来机会，也会放大丑闻。两者都会在办公桌汇报中显示。</p></div>
@@ -832,7 +882,7 @@
         <div class="market-price">${money(price, true)}</div>
         <div class="market-change ${change > 0.05 ? 'up' : change < -0.05 ? 'down' : ''}">${change > 0 ? '↑' : change < 0 ? '↓' : '—'} ${pct(Math.abs(change), 2)}</div>
         <div class="market-holding">持仓 ${qty.toFixed(2)}<strong>${money(value)}</strong></div>
-        <div class="trade-buttons"><button class="trade-btn buy" data-trade="buy" data-asset="${a.id}">买入</button><button class="trade-btn" data-trade="sell" data-asset="${a.id}" ${qty <= 0 || isAssetLocked(a.id) ? 'disabled' : ''}>卖出</button></div>
+        <div class="trade-buttons"><button class="trade-btn buy" data-trade="buy" data-asset="${a.id}">买入 · 1AP</button><button class="trade-btn" data-trade="sell" data-asset="${a.id}" ${qty <= 0 || isAssetLocked(a.id) ? 'disabled' : ''}>卖出 · 1AP</button></div>
         ${activeTrade && activeTrade.asset === a.id ? `<div class="trade-panel">
           <span style="font-size:11px;color:var(--ink-soft)">${activeTrade.side === 'buy' ? '买入金额' : '卖出比例'}：</span>
           ${activeTrade.side === 'buy'
@@ -856,6 +906,7 @@
   function trade(assetId, side, ratio) {
     const a = getAsset(assetId);
     const price = state.prices[assetId];
+    if (!canUseAction(1, 'trade', 3)) return;
     if (side === 'buy') {
       const amount = Math.max(0, state.cash * ratio);
       if (amount < 100) { toast('现金太少，连一手都买不起。', 'bad'); return; }
@@ -879,6 +930,7 @@
       state.stats.trades++;
       toast(`卖出 ${a.name}，到账 ${money(gross - fee)}。`);
     }
+    useAction(1, 'trade');
     const main = state.news.find(n => n.asset === assetId) || state.news[0];
     if ((side === 'buy' && main.dir === -1) || (side === 'sell' && main.dir === 1)) {
       state.echoCandidate = { assetId, side, day: state.day };
@@ -903,8 +955,8 @@
         <div class="loyalty-track"><div class="loyalty-fill" style="width:${data.loyalty}%;background:${data.loyalty < 30 ? 'var(--red)' : 'var(--green)'}"></div></div>
         <div class="talent-meta"><span>${project ? '正在负责：' + project.name : '待命中'}</span><span>签约金 ${money(t.sign)}</span></div>
         <div class="talent-card-actions">
-          <button class="mini-btn" data-talent-scene="${id}">${state.talentScenesDone[id] ? '支线已完成' : '聊聊近况'}</button>
-          <button class="mini-btn" data-gift="${id}">送礼 +15 忠诚</button>
+          <button class="mini-btn" data-talent-scene="${id}">${state.talentScenesDone[id] ? '支线已完成' : '聊聊近况 · 1AP'}</button>
+          <button class="mini-btn" data-gift="${id}">送礼 +15 忠诚 · 1AP</button>
           <button class="mini-btn" data-assign="${id}">委派项目</button>
         </div>
         <select class="mini-btn" data-assign="${id}" aria-label="委派${esc(t.name)}到项目">
@@ -919,29 +971,33 @@
       return `<div class="project-card active-project"><h4>${p.name} · 进行中</h4><p>${p.desc}</p><div class="project-stats"><span>剩余 <strong>${ap.daysLeft}</strong> 天</span><span>已投入 <strong>${money(ap.invested)}</strong></span><span>回本概率 <strong>${pct(ap.profitChance * 100, 0)}</strong></span></div><div class="project-progress"><div style="width:${progress}%"></div></div><button class="mini-btn" data-recall="${ap.projectId}">中止项目（不退款）</button></div>`;
     }).join('');
     el.innerHTML = `
-      <div class="section-title-row"><h3>人才办公室 · ${talentCount()}/${maxSlots()}</h3><button class="btn ${talentCount() >= maxSlots() ? 'btn-paper' : 'btn-primary'}" data-recruit ${talentCount() >= maxSlots() ? 'disabled' : ''}>招聘启事 · ${money(100000 * (1 - 0.2 * runTalentLevel('recruit')))}</button></div>
+      <div class="section-title-row"><h3>人才办公室 · ${talentCount()}/${maxSlots()}</h3><button class="btn ${talentCount() >= maxSlots() ? 'btn-paper' : 'btn-primary'}" data-recruit ${talentCount() >= maxSlots() ? 'disabled' : ''}>招聘启事 · 1AP · ${money(100000 * (1 - 0.2 * runTalentLevel('recruit')))}</button></div>
       <div class="talent-roster">${roster || '<div class="empty-roster">还没有人才。您也可以自己花钱，虽然效率低一点，但至少不会顶嘴。</div>'}</div>
-      <div class="section-title-row"><h3>项目委派</h3><span>能力越强，项目越容易赚钱。这很讽刺，不是吗？</span></div>
+      <div class="section-title-row"><h3>项目委派</h3><span>同时进行 ${state.projects.length}/${maxActiveProjects()} · 每日最多启动 2 个</span></div>
       ${active ? `<div class="project-grid" style="margin-bottom:18px">${active}</div>` : ''}
       <div class="project-grid">
-        ${D.projects.map(p => `<div class="project-card"><h4>${p.name}</h4><p>${p.desc}</p><div class="project-stats"><span>启动 <strong>${money(p.cost)}</strong></span><span>日耗 <strong>${money(p.daily)}</strong></span><span>周期 <strong>${p.duration}天</strong></span><span>回报 <strong>${p.ret}×</strong></span></div><button class="mini-btn" data-project="${p.id}">签下项目</button></div>`).join('')}
+        ${D.projects.map(p => `<div class="project-card"><h4>${p.name}</h4><p>${p.desc}</p><div class="project-stats"><span>启动 <strong>${money(p.cost)}</strong></span><span>日耗 <strong>${money(p.daily)}</strong></span><span>周期 <strong>${p.duration}天</strong></span><span>回报 <strong>${p.ret}×</strong></span></div><button class="mini-btn" data-project="${p.id}" ${state.projects.length >= maxActiveProjects() ? 'disabled' : ''}>签下项目 · 2AP</button></div>`).join('')}
       </div>`;
   }
 
   function recruitTalent() {
     if (talentCount() >= maxSlots()) { toast('人才编制已满。请先升级永久天赋，或者解雇一个太能干的人。', 'bad'); return; }
-    const recruitCost = 100000 * (1 - 0.2 * runTalentLevel('recruit'));
-    if (!trySpend(recruitCost, '人才招聘启事')) return;
+    if (!canUseAction(1, 'recruit', 1)) return;
     const owned = new Set(talentIds());
     const pool = D.talents.filter(t => !owned.has(t.id));
+    const recruitCost = 100000 * (1 - 0.2 * runTalentLevel('recruit'));
     if (!pool.length) {
+      if (!trySpend(recruitCost, '人才招聘启事')) return;
+      useAction(1, 'recruit');
       income(300000, '重复人才转化人脉');
       toast('抽到了重复人才，折算 30 万人脉。至少不是空气。');
       renderComputerTab();
       return;
     }
     const t = pick(pool);
-    if (!trySpend(t.sign, t.name + '签约金')) return;
+    if (!canAfford(recruitCost + t.sign)) { toast('余额不足，付不起招聘启事和签约金。', 'bad'); return; }
+    if (!trySpend(recruitCost, '人才招聘启事') || !trySpend(t.sign, t.name + '签约金')) return;
+    useAction(1, 'recruit');
     state.talents[t.id] = { loyalty: 65, assigned: null, lastGiftDay: 0 };
     addMessage('talents', `${t.name} 已加入团队。入职第一天，他说：“${t.quote}”`);
     addLog(`招募人才 · ${t.name}`);
@@ -965,7 +1021,9 @@
     const t = getTalent(id);
     if (!state.talents[id]) return;
     if (state.talents[id].loyalty >= 100) { toast(t.name + '已经忠诚度满格。再送就要送礼送到破产了。'); return; }
+    if (!canUseAction(1, 'gift:' + id, 1)) return;
     if (!trySpend(500000, '赠送' + t.name + '礼物')) return;
+    useAction(1, 'gift:' + id);
     state.talents[id].loyalty = clamp(state.talents[id].loyalty + 15, 0, 100);
     state.talents[id].lastGiftDay = state.day;
     toast(t.name + '的忠诚度 +15。感情也是可以明码标价的。', 'good');
@@ -981,6 +1039,7 @@
       openModal(`${modalHeader(talent.name + ' · 近况')}<div class="modal-body"><p>${esc(scene.choices.find(c => c.id === state.talentScenesDone[id]).result)}</p><div class="modal-actions"><button class="btn btn-primary" data-close-modal>知道了</button></div></div>`);
       return;
     }
+    if (!canUseAction(1, 'talent-scene:' + id, 1)) return;
     showEvent({
       kicker: 'OFFICE SIDE STORY · ' + talent.tag,
       title: scene.title,
@@ -995,6 +1054,7 @@
     const scene = D.talentScenes[id];
     const choice = scene && scene.choices.find(c => c.id === choiceId);
     if (!data || !choice || state.talentScenesDone[id]) return;
+    if (!canUseAction(1, 'talent-scene:' + id, 1)) return;
     const spend = (amount) => amount > 0 ? trySpend(amount, scene.title) : true;
     const loyalty = (amount) => { data.loyalty = clamp(data.loyalty + amount, 0, 100); };
     let result = choice.result;
@@ -1028,6 +1088,7 @@
     else if (id === 'chad') { if (!spend(2000000)) return; state.reputation += 4; }
     else if (id === 'guru' && choiceId === 'enlighten') { if (!spend(1000000)) return; state.reputation += 15; state.storyFlags.enlightened = true; achieve('enlightened', '电子开悟'); }
     else if (id === 'guru') { income(2000000, '能量发票退票'); state.reputation += 3; loyalty(-10); }
+    useAction(1, 'talent-scene:' + id);
     state.talentScenesDone[id] = choiceId;
     addMessage('talents', result);
     addLog(`${getTalent(id).name}支线 · ${scene.title}`);
@@ -1042,7 +1103,25 @@
   function assignTalent(id, projectId) {
     if (!state.talents[id]) return;
     const previous = state.talents[id].assigned;
-    if (previous && previous !== projectId) {
+    if (previous === (projectId || null)) return;
+    const target = projectId ? state.projects.find(p => p.projectId === projectId) : null;
+    if (projectId && !getProject(projectId)) return;
+    if (projectId && !target) {
+      if (state.projects.length >= maxActiveProjects()) { toast(`同时最多进行 ${maxActiveProjects()} 个项目。先结束一个，再制造下一个麻烦。`, 'bad'); return; }
+      if (!canUseAction(2, 'project-start', 2)) return;
+      const p = getProject(projectId);
+      if (!trySpend(p.cost, '启动项目 · ' + p.name)) return;
+      useAction(2, 'project-start');
+      const ap = { projectId, daysLeft: p.duration, totalDays: p.duration, invested: p.cost, profitChance: p.profit, assigned: [id] };
+      state.projects.push(ap);
+      recalculateProject(ap);
+    } else if (target) {
+      if (!canUseAction(1, 'assign', 2)) return;
+      useAction(1, 'assign');
+      target.assigned.push(id);
+      recalculateProject(target);
+    }
+    if (previous) {
       const oldProject = state.projects.find(p => p.projectId === previous);
       if (oldProject) {
         oldProject.assigned = oldProject.assigned.filter(t => t !== id);
@@ -1050,20 +1129,7 @@
       }
     }
     state.talents[id].assigned = projectId || null;
-    if (projectId) {
-      let ap = state.projects.find(p => p.projectId === projectId);
-      if (!ap) {
-        const p = getProject(projectId);
-        if (!trySpend(p.cost, '启动项目 · ' + p.name)) { state.talents[id].assigned = null; return; }
-        ap = { projectId, daysLeft: p.duration, totalDays: p.duration, invested: p.cost, profitChance: p.profit, assigned: [id] };
-        state.projects.push(ap);
-        recalculateProject(ap);
-      } else if (!ap.assigned.includes(id)) {
-        ap.assigned.push(id);
-        recalculateProject(ap);
-      }
-      toast(getTalent(id).name + '已委派至' + getProject(projectId).name + '。');
-    }
+    toast(projectId ? getTalent(id).name + '已委派至' + getProject(projectId).name + '。' : getTalent(id).name + '已回到待命状态。');
     renderComputerTab();
     saveGame();
   }
@@ -1078,7 +1144,10 @@
   function startProject(projectId) {
     const p = getProject(projectId);
     if (state.projects.some(x => x.projectId === projectId)) { toast('这个项目已经在运行了。请不要重复制造麻烦。', 'bad'); return; }
+    if (state.projects.length >= maxActiveProjects()) { toast(`同时最多进行 ${maxActiveProjects()} 个项目。先结束一个，再制造下一个麻烦。`, 'bad'); return; }
+    if (!canUseAction(2, 'project-start', 2)) return;
     if (!trySpend(p.cost, '启动项目 · ' + p.name)) return;
+    useAction(2, 'project-start');
     const ability = talentCount() ? talentIds().reduce((s, id) => s + getTalent(id).ability, 0) / talentCount() : 2;
     state.projects.push({ projectId, daysLeft: p.duration, totalDays: p.duration, invested: p.cost, profitChance: p.profit, assigned: [] });
     recalculateProject(state.projects[state.projects.length - 1]);
@@ -1101,7 +1170,7 @@
       el.innerHTML = `<div class="computer-status"><span>苏富比·曼哈顿 · 下一场 ${state.auction.nextDay} 天</span><span>拍卖会每五天一次</span></div><div class="empty-roster" style="padding:60px 20px"><h3 style="font-family:var(--serif);font-size:24px;margin:0 0 8px">今天没有拍卖</h3><p>拍卖会每五天开一次。您可以先回家练习如何假装不在意价格。</p></div>`;
       return;
     }
-    el.innerHTML = `<div class="computer-status"><span>本场拍卖 · 落槌之后三天估值</span><span>剩余 ${state.auction.items.length} 件</span></div><div class="project-grid">${state.auction.items.map((item, i) => `<div class="project-card"><span class="eyebrow">LOT ${String(i + 1).padStart(2, '0')}</span><h4 style="margin-top:6px">${item.name}</h4><p>${item.desc}</p><div class="project-stats"><span>一口价 <strong>${money(item.base * 1.2)}</strong></span><span>估值区间 <strong>${item.mult[0]}× ~ ${item.mult[1]}×</strong></span></div><button class="mini-btn" data-auction-buy="${i}">举牌 · ${money(item.base * 1.2)}</button></div>`).join('')}</div>`;
+    el.innerHTML = `<div class="computer-status"><span>本场拍卖 · 落槌之后三天估值</span><span>剩余 ${state.auction.items.length} 件</span></div><div class="project-grid">${state.auction.items.map((item, i) => `<div class="project-card"><span class="eyebrow">LOT ${String(i + 1).padStart(2, '0')}</span><h4 style="margin-top:6px">${item.name}</h4><p>${item.desc}</p><div class="project-stats"><span>一口价 <strong>${money(item.base * 1.2)}</strong></span><span>估值区间 <strong>${item.mult[0]}× ~ ${item.mult[1]}×</strong></span></div><button class="mini-btn" data-auction-buy="${i}">举牌 · ${money(item.base * 1.2)} · 1AP</button></div>`).join('')}</div>`;
   }
 
   function maybeRefreshAuction() {
@@ -1124,8 +1193,10 @@
   function buyAuction(index) {
     const item = state.auction.items[index];
     if (!item) return;
+    if (!canUseAction(1, 'auction', 1)) return;
     const cost = item.base * 1.2;
     if (!trySpend(cost, '拍卖 · ' + item.name)) return;
+    useAction(1, 'auction');
     state.auctionOwned.push({ name: item.name, cost, dueDay: state.day + 3, mult: rand(item.mult[0], item.mult[1]), appraisal: item.appraisal, aftermath: item.aftermath });
     state.auction.items.splice(index, 1);
     if (!state.auction.items.length) state.auction.active = false;
@@ -1194,12 +1265,22 @@
     return value === undefined ? action : action + ':' + value;
   }
 
+  function phoneActionCost(action) {
+    const costs = {
+      loan: 1, repay: 1, research: 1, merc: 2, 'merc-more': 1,
+      'game-topup': 1, 'campaign-start': 2, 'campaign-donate': 1,
+      'campaign-ads': 2, 'campaign-rally': 1, 'campaign-media': 1
+    };
+    return costs[action] || 0;
+  }
+
   function phoneButton(action, label, data = {}) {
     const entries = Object.entries(data);
     const attrs = entries.map(([key, value]) => `data-${key}="${esc(value)}"`).join(' ');
     const key = entries.length ? action + ':' + entries[0][1] : action;
     const used = !!syncPhoneActions()[key];
-    return `<button class="mini-btn" data-phone-action="${action}" ${attrs} ${used ? 'disabled' : ''}>${esc(label)}${used ? ' · 今日已回复' : ''}</button>`;
+    const cost = phoneActionCost(action);
+    return `<button class="mini-btn" data-phone-action="${action}" ${attrs} ${used ? 'disabled' : ''}>${esc(label)}${cost ? ` · ${cost}AP` : ''}${used ? ' · 今日已回复' : ''}</button>`;
   }
 
   function renderThread() {
@@ -1251,6 +1332,10 @@
       toast('这条消息今天已经回复过了。明天再来，律师不会替您加班。');
       return;
     }
+    const cost = phoneActionCost(action);
+    const actionKey = action === 'game-topup' ? 'game-topup' : action.startsWith('campaign-') && action !== 'campaign-start' ? 'campaign-action' : key;
+    const actionLimit = action === 'game-topup' || actionKey === 'campaign-action' ? 2 : 1;
+    if (cost && !canUseAction(cost, actionKey, actionLimit)) return;
     let completed = false;
     if (action === 'ask-rules') {
       const targetState = state;
@@ -1318,6 +1403,7 @@
       completed = true;
     }
     if (!completed) return;
+    if (cost) useAction(cost, actionKey);
     used[key] = true;
     renderThread();
     saveGame();
@@ -1489,7 +1575,7 @@
   }
 
   function locationAPCost(id) {
-    if (id === 'restaurant') return Math.max(1, Math.round(2 - 0.2 * appetiteLevel()));
+    if (id === 'restaurant') return 1;
     if (id === 'foot') return Math.max(1, Math.round(1 - 0.2 * energyLevel()));
     return D.mapLocations.find(l => l.id === id).ap;
   }
@@ -1507,7 +1593,7 @@
     if (id === 'restaurant') {
       const cap = 100 + appetiteLevel() * 20;
       extra = `<div class="satiety-wrap"><div class="satiety-label"><span>饱食度</span><strong>${Math.round(state.satiety)} / ${cap}</strong></div><div class="satiety-track"><div class="satiety-fill" style="width:${state.satiety / cap * 100}%"></div></div></div>
-        <button class="bite-btn" data-bite ${state.satiety >= cap ? 'disabled' : ''}>吃一口 · ${pct(3 + appetiteLevel() * 0.5, 1)} 余额<small>${state.bitesToday >= 2 ? '今天第三口起，花费减半' : '连续点击，直到饱食度满'}</small></button>
+        <button class="bite-btn" data-bite ${state.satiety >= cap || state.bitesToday >= 2 ? 'disabled' : ''}>吃一口 · 1AP · ${pct(3 + appetiteLevel() * 0.5, 1)} 余额<small>每天最多 2 口 · 已吃 ${state.bitesToday}/2</small></button>
         ${spendableBalance() >= balance() - 1 && balance() < 500000 ? `<button class="btn btn-danger btn-wide" style="margin-top:12px" data-clear-balance>包场清空 · ${money(balance())}</button>` : ''}`;
     } else if (id === 'foot') {
       extra = `<div class="location-note">洗脚后恢复 ${3 + runTalentLevel('foot')} 点精力。精力越高，每日行动点越多；精力过低，会少一点行动点。</div>`;
@@ -1526,29 +1612,24 @@
       ${extra}`;
   }
 
-  function ensureVisit(id) {
-    if (state.visitedToday[id]) return true;
-    const apCost = locationAPCost(id);
-    if (state.ap < apCost) { toast('行动点不够了。您今晚已经够忙了，明天再说。', 'bad'); return false; }
-    if (state.energy <= 0) { toast('精力耗尽。去洗脚城恢复一下，或者直接睡觉。', 'bad'); return false; }
-    state.ap -= apCost;
-    state.energy = Math.max(0, state.energy - 1);
-    state.visitedToday[id] = true;
-    updateHUD();
-    return true;
-  }
-
   function takeBite() {
     if (!state) return;
     const cap = 100 + appetiteLevel() * 20;
     if (state.satiety >= cap) { toast('实在吃不下了。让胃休息一下，明天继续。', 'bad'); return; }
-    if (!ensureVisit('restaurant')) return;
-    let mult = state.bitesToday >= 2 ? 0.5 : 1;
+    if (state.bitesToday >= 2) { toast('今天已经吃了两口。再吃就要把晚餐吃成诉讼了。', 'bad'); return; }
+    if (!canUseAction(1, 'restaurant', 2)) return;
+    if (state.energy <= 0) { toast('精力耗尽。先回家睡觉，胃不能代替您工作。', 'bad'); return; }
+    let mult = 1;
     let crit = false;
     if (runTalentLevel('crit') && chance(0.12 * runTalentLevel('crit'))) { mult *= 2; crit = true; }
-    const amount = Math.max(1, Math.min(balance(), spendableBalance(), balance() * (0.03 + appetiteLevel() * 0.005) * mult));
+    const amount = Math.max(1, Math.min(balance(), spendableBalance(), balance() * (0.0335 + appetiteLevel() * 0.005) * mult));
     if (amount <= 0 || spendableBalance() <= 0) { toast('可动用的现金不足。锁仓资产暂时帮不上忙。', 'bad'); return; }
-    pay(amount, '米其林暴食' + (crit ? ' · 暴击' : ''));
+    if (!pay(amount, '米其林暴食' + (crit ? ' · 暴击' : ''))) return;
+    useAction(1, 'restaurant');
+    if (!state.visitedToday.restaurant) {
+      state.energy = Math.max(0, state.energy - 1);
+      state.visitedToday.restaurant = true;
+    }
     state.satiety = Math.min(cap, state.satiety + 55);
     state.bitesToday++;
     sfx('spend');
@@ -1564,10 +1645,12 @@
     if (!loc) return;
     if (id !== 'restaurant' && state.visitedToday[id]) { toast('今天已经去过这里了。同一条街，不用买两次单。'); return; }
     if (loc.cost && !canAfford(loc.cost)) { toast('余额不足。这个街区暂时不属于您。', 'bad'); return; }
-    if (state.ap < locationAPCost(id)) { toast('行动点不够了。您今晚已经够忙了，明天再说。', 'bad'); return; }
+    if (!canUseAction(locationAPCost(id), 'map:' + id, 1)) return;
     if (state.energy <= 0) { toast('精力耗尽。去洗脚城恢复一下，或者直接睡觉。', 'bad'); return; }
     if (loc.cost && !trySpend(loc.cost, loc.name)) return;
-    if (!ensureVisit(id)) return;
+    useAction(locationAPCost(id), 'map:' + id);
+    state.energy = Math.max(0, state.energy - 1);
+    state.visitedToday[id] = true;
     if (id === 'foot') {
       state.energy = clamp(state.energy + 3 + runTalentLevel('foot'), 0, 10);
       toast(`洗脚完成。精力恢复到 ${Math.round(state.energy)}。师傅说，人生就像脚底，路还长。`, 'good');
@@ -1653,16 +1736,18 @@
     openModal(`
       ${modalHeader('慈善捐赠 · 让钱去更远的地方')}
       <div class="modal-body">
-        <p>捐赠是正当支出，不会回本，但会带来声望。若慈善支出超过总燃烧的 40%，可能解锁“普惠人间”结局。街头撒钱属于刻意浪费，请不要尝试。</p>
+        <p>捐赠是正当支出，不会回本，但会带来声望。每天最多捐赠一次，避免把遗嘱变成一次性刷屏。若慈善支出超过总燃烧的 40%，可能解锁“普惠人间”结局。街头撒钱属于刻意浪费，请不要尝试。</p>
         <div class="event-choices">
-          ${[1000000, 10000000, 100000000].map(a => `<button class="choice-btn" data-charity="${a}">捐赠 ${money(a)} · 纽约本地基金</button>`).join('')}
+          ${[1000000, 5000000, 10000000].map(a => `<button class="choice-btn" data-charity="${a}">捐赠 ${money(a)} · 1AP</button>`).join('')}
         </div>
-        <div class="location-note">当前慈善占比：${pct(state.totalSpent ? state.charity / state.totalSpent * 100 : 0)} · 声望 ${Math.round(state.reputation)}</div>
+        <div class="location-note">今日已捐赠 ${actionCount('charity')}/1 次 · 当前慈善占比：${pct(state.totalSpent ? state.charity / state.totalSpent * 100 : 0)} · 声望 ${Math.round(state.reputation)}</div>
       </div>`);
   }
 
   function donate(amount) {
+    if (!canUseAction(1, 'charity', 1)) return;
     if (!trySpend(amount, '慈善捐赠')) return;
+    useAction(1, 'charity');
     state.charity += amount;
     state.reputation += amount / 1e6 * (runTalentLevel('charity') ? 2 : 1);
     toast('捐赠到账。纽约的穷人、教堂和鸽子，都记住了您的名字。', 'good');
@@ -1680,10 +1765,11 @@
           <div class="event-kicker">${esc(config.kicker || 'EVENT CARD')}</div>
           <h2>${esc(config.title)}</h2>
           <p style="font-size:13px;line-height:1.9;color:var(--ink-soft)">${esc(config.text)}</p>
-          <div class="event-choices">${config.choices.map((c, i) => `<button class="choice-btn" data-event-choice="${i}">${esc(c.label)}</button>`).join('')}</div>
+          <div class="event-choices">${config.choices.map((c, i) => `<button class="choice-btn" data-event-choice="${i}">${esc(c.label)}${config.apCost ? ` · ${config.apCost}AP` : ''}</button>`).join('')}</div>
         </div>
       </div>`, 'event-modal');
     state._eventChoices = config.choices;
+    state._eventAP = config.apCost || 0;
   }
 
   const RANDOM_EVENTS = [
@@ -1781,28 +1867,32 @@
   function maybeTriggerEvent() {
     if (!state || state.ended || state.eventToday || state.billPending) return;
     if (isModalOpen() || !$('#screen-desk').classList.contains('active')) return;
+    if (state.ap < 1) return;
     if (!chance(0.35 + Math.min(0.2, state.exposure / 500))) return;
     state.eventToday = true;
     const ev = pick(RANDOM_EVENTS);
-    showEvent(ev);
+    showEvent({ ...ev, apCost: 1 });
   }
 
   function maybeTriggerFollowUp() {
     if (!state || state.ended || state.eventToday || state.billPending || isModalOpen() || !$('#screen-desk').classList.contains('active')) return;
+    if (state.ap < 1) return;
     const index = state.followUps.findIndex(f => f.dueDay <= state.day);
     if (index < 0) return;
     const follow = state.followUps.splice(index, 1)[0];
     const event = FOLLOW_UP_EVENTS[follow.eventId];
     if (!event) return;
     state.eventToday = true;
-    showEvent(event);
+    showEvent({ ...event, apCost: 1 });
   }
 
   function chooseEvent(index) {
     const choice = state._eventChoices && state._eventChoices[index];
     if (!choice) return;
+    if (state._eventAP && !canUseAction(state._eventAP, 'event', 1)) return;
     closeModal();
     choice.effect();
+    if (state._eventAP) useAction(state._eventAP, 'event');
     if (choice.followUp) state.followUps.push({ dueDay: state.day + (choice.followUp.delay || 1), eventId: choice.followUp.id });
     saveGame();
   }
@@ -1901,7 +1991,8 @@
     let interest = Math.max(0, state.cash) * 0.0002 * (1 - 0.5 * runTalentLevel('interest'));
     if (interest > 0) income(interest, '银行利息');
 
-    payAuto(300000, '基础生活开销');
+    const mode = D.modes.find(m => m.id === state.mode) || D.modes[1];
+    payAuto(mode.dailyCost || 300000, '基础生活开销');
 
     let salaryTotal = 0;
     talentIds().forEach(id => {
@@ -2142,6 +2233,7 @@
     state.day++;
     state.ledger = [];
     state.visitedToday = {};
+    state.dailyActions = { day: state.day, total: 0, used: {} };
     state.bitesToday = 0;
     state.newsRead = false;
     state.callToday = false;
@@ -2409,7 +2501,7 @@
       ${modalHeader('办公桌汇报')}
       <div class="modal-body">
         <p style="font-size:14px;line-height:2">${lines}</p>
-        <div class="location-note">当前项目 ${state.projects.length} 个 · 声望 ${Math.round(state.reputation)} · 曝光 ${Math.round(state.exposure)} · 负债 ${money(state.debt)} · 连续达标 ${state.dayStreak || 0} 天</div>
+        <div class="location-note">当前项目 ${state.projects.length}/${maxActiveProjects()} · 今日操作 ${syncDailyActions().total}/${maxDailyActions()} · 声望 ${Math.round(state.reputation)} · 曝光 ${Math.round(state.exposure)} · 负债 ${money(state.debt)} · 连续达标 ${state.dayStreak || 0} 天</div>
         <div class="location-note">剧情进度：人才支线 ${Object.keys(state.talentScenesDone || {}).length}/${D.talents.length} · 地点支线 ${Object.keys(state.storyFlags.mapStories || {}).length}/${Object.keys(MAP_STORIES).length} · 待处理余波 ${state.followUps.length} 条</div>
         <p style="margin-top:16px">“先生，我必须说，您今天的燃烧率是 ${money(burnRate())}。如果我是您，我会先看看报纸，再决定要不要相信这句话。”</p>
         <div class="modal-actions"><button class="btn btn-primary" data-close-modal>知道了，继续花钱</button></div>

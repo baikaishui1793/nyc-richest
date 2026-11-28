@@ -1,8 +1,8 @@
 window.GAME_DATA = {
   modes: [
-    { id: 'story', name: '叙事模式', days: 365, tag: '轻轻松松', desc: '三百六十五天，慢慢读报，慢慢花钱。适合第一次接触这份遗嘱。' },
-    { id: 'standard', name: '标准模式', days: 180, tag: '推荐', desc: '一百八十天，六个月，一场体面的败家。请从这里开始，我的朋友。' },
-    { id: 'hard', name: '极限模式', days: 30, tag: '地狱难度', desc: '三十天，日均三千三百三十三万。没有时间犹豫，不是吗？' }
+    { id: 'story', name: '叙事模式', days: 365, tag: '轻轻松松', dailyCost: 100000, desc: '三百六十五天，慢慢读报，慢慢花钱。适合第一次接触这份遗嘱。' },
+    { id: 'standard', name: '标准模式', days: 180, tag: '推荐', dailyCost: 300000, desc: '一百八十天，六个月，一场体面的败家。请从这里开始，我的朋友。' },
+    { id: 'hard', name: '极限模式', days: 30, tag: '地狱难度', dailyCost: 1000000, desc: '三十天，日均三千三百三十三万，基础生活开销也涨到一百万。没有时间犹豫，不是吗？' }
   ],
 
   talents: [
@@ -154,7 +154,7 @@ window.GAME_DATA = {
   ],
 
   mapLocations: [
-    { id: 'restaurant', name: '米其林餐厅', area: '中城', cost: 0, ap: 2, char: '餐', desc: '一口一口，把十个亿吃成回忆。每口花费当前总资产的 3%。' },
+    { id: 'restaurant', name: '米其林餐厅', area: '中城', cost: 0, ap: 1, char: '餐', desc: '一口一口，把十个亿吃成回忆。每口花费当前总资产的 3.35%，每天最多两口。' },
     { id: 'foot', name: '唐人街洗脚城', area: '唐人街', cost: 200000, ap: 1, char: '足', desc: '花钱洗脚，恢复精力。技师会告诉你，人生就像脚底，路还长。' },
     { id: 'park', name: '中央公园长椅', area: '上城', cost: 500000, ap: 1, char: '椅', desc: '几十万，买一张属于你的长椅。鸽子不承认你的所有权。' },
     { id: 'times', name: '时代广场大屏', area: '中城', cost: 5000000, ap: 1, char: '屏', desc: '按秒收费的全球广告牌。你的名字会在那里亮十秒钟。' },
