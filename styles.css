@@ -406,8 +406,10 @@ img { display: block; max-width: 100%; }
 .talent-meta { display: flex; justify-content: space-between; font-size: 10px; color: var(--ink-soft); }
 .loyalty-track { height: 5px; background: var(--paper-2); overflow: hidden; }
 .loyalty-fill { height: 100%; background: var(--green); }
-.talent-card-actions { display: flex; gap: 5px; margin-top: auto; }
+.talent-card-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; }
 .mini-btn { flex: 1; border: 1px solid var(--line); background: var(--paper); padding: 6px; font-size: 10px; color: var(--ink); }
+select.mini-btn { flex: 1 1 100%; margin-top: 5px; min-width: 0; }
+.mini-btn:disabled { opacity: .5; cursor: not-allowed; }
 .mini-btn:hover:not(:disabled) { border-color: var(--red); color: var(--red); }
 .empty-roster { grid-column: 1 / -1; border: 1px dashed var(--line); padding: 26px; text-align: center; color: var(--ink-faint); font-size: 12px; }
 .project-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }

@@ -59,11 +59,13 @@
   let currentTab = 'news';
   let currentContact = 'lawyer';
   let activeTrade = null;
+  let lockedModal = false;
   let dayProgress = 0;
-  let speed = 1;
+  let settings = loadSettings();
+  let speed = settings.speed;
   let paused = false;
   let lastFrame = performance.now();
-  let soundOn = true;
+  let soundOn = settings.sound;
   let audioCtx = null;
   let masterGain = null;
   let musicTimer = null;
@@ -71,6 +73,18 @@
 
   function saveMeta() {
     try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch (e) {}
+  }
+
+  function loadSettings() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('nyc_richest_settings_v1') || '{}');
+      return { sound: saved.sound !== false, speed: [1, 3].includes(saved.speed) ? saved.speed : 1 };
+    } catch (e) { return { sound: true, speed: 1 }; }
+  }
+
+  function saveSettings() {
+    settings = { sound: soundOn, speed };
+    try { localStorage.setItem('nyc_richest_settings_v1', JSON.stringify(settings)); } catch (e) {}
   }
 
   function hasSave() {
@@ -89,12 +103,7 @@
       if (!raw) return false;
       const s = JSON.parse(raw);
       if (!s || s.version !== 1) return false;
-      state = s;
-      state.assetLocks = state.assetLocks || {};
-      state.phoneActions = {
-        day: state.day,
-        used: state.phoneActions && state.phoneActions.day === state.day ? state.phoneActions.used || {} : {}
-      };
+      state = normalizeState(s);
       paused = false;
       dayProgress = 0;
       if (state.billPending) {
@@ -110,6 +119,33 @@
       toast('已继续上次的遗嘱。时间没有等您，不是吗？');
       return true;
     } catch (e) { return false; }
+  }
+
+  function normalizeState(s) {
+    s.assetLocks = s.assetLocks || {};
+    s.phoneActions = {
+      day: s.day,
+      used: s.phoneActions && s.phoneActions.day === s.day ? s.phoneActions.used || {} : {}
+    };
+    s.storyFlags = Object.assign({ mapStories: {} }, s.storyFlags || {});
+    s.storyFlags.mapStories = s.storyFlags.mapStories || {};
+    s.followUps = (s.followUps || []).filter(f => f && f.eventId).map(f => ({ dueDay: f.dueDay, eventId: f.eventId }));
+    s.talentScenesDone = s.talentScenesDone || {};
+    s.marketBoosts = s.marketBoosts || [];
+    s.auctionOwned = s.auctionOwned || [];
+    s.visitedToday = s.visitedToday || {};
+    s.researchTip = s.researchTip || null;
+    s._finalEventShown = !!s._finalEventShown;
+    s.projects = (s.projects || []).map(p => Object.assign({ assigned: [] }, p));
+    s.dayStreak = s.dayStreak || 0;
+    s.bestStreak = s.bestStreak || 0;
+    s.lastBillRate = s.lastBillRate || 0;
+    s.stats = Object.assign({ trades: 0, echoWins: 0, daysMissed: 0 }, s.stats || {});
+    s.flags = Object.assign({ introSigned: false, achievements: [] }, s.flags || {});
+    s.gameStory = Object.assign({ stage: 0, spent: 0, saved: false }, s.gameStory || {});
+    s.merc = Object.assign({ active: false, tier: 0, progress: 0, daily: 0, rate: 0, crowned: false }, s.merc || {});
+    s.campaign = Object.assign({ active: false, poll: 18, opponent: 35, spent: 0, donationToday: 0, ads: 0, rally: 0, media: 0, scandal: 0, result: null }, s.campaign || {});
+    return s;
   }
 
   function getAsset(id) { return D.assets.find(a => a.id === id); }
@@ -145,7 +181,11 @@
     const mode = D.modes.find(m => m.id === modeId) || D.modes[1];
     const prices = {};
     D.assets.forEach(a => { prices[a.id] = a.base; });
-    const startingTalents = meta.upgrades.headstart ? { [pick(D.advancedTalents).id]: 1 } : {};
+    const startingTalents = {};
+    const headstartPool = D.advancedTalents.filter(t => t.id !== 'cash');
+    for (let i = 0; i < (meta.upgrades.headstart || 0) && headstartPool.length; i++) {
+      startingTalents[headstartPool.splice(randInt(0, headstartPool.length - 1), 1)[0].id] = 1;
+    }
     const s = {
       version: 1,
       mode: mode.id,
@@ -190,11 +230,18 @@
       callToday: false,
       eventToday: false,
       conspiraciesSeen: [],
-      messages: initialMessages(),
+      messages: initialMessages(mode.days),
       phoneActions: { day: 1, used: {} },
       unread: 3,
       flags: { introSigned: false, achievements: [] },
       gameStory: { stage: 0, spent: 0, saved: false },
+      storyFlags: {},
+      followUps: [],
+      talentScenesDone: {},
+      marketBoosts: [],
+      dayStreak: 0,
+      bestStreak: 0,
+      lastBillRate: 0,
       merc: { active: false, tier: 0, progress: 0, daily: 0, rate: 0, crowned: false },
       campaign: {
         active: false, poll: 18, opponent: 35, spent: 0, donationToday: 0,
@@ -214,7 +261,7 @@
     s.news = generateNews();
     s.conspiracyToday = pickConspiracy(s);
     s.conspiraciesSeen.push(s.conspiracyToday.id);
-    s.messages.lawyer.push({ from: 'them', text: '先生，账本已经准备好了。请记住：不能刻意浪费，不能离开曼哈顿。祝您花钱愉快。' });
+    s.messages.lawyer.push({ from: 'them', text: `先生，账本已经准备好了。请记住：不能刻意浪费，不能离开曼哈顿。您有 ${s.days} 天，祝您花钱愉快。` });
     return s;
   }
 
@@ -223,9 +270,9 @@
     return 5 + apTalent + (s.energy >= 8 ? 1 : 0) - (s.energy <= 2 ? 1 : 0);
   }
 
-  function initialMessages() {
+  function initialMessages(days) {
     return {
-      lawyer: [{ from: 'them', text: '您好，马爱国先生。我是遗嘱执行人。您有一百八十天，不，具体天数取决于您选择的模式。请允许我提醒您：别把钱扔了，也别过桥。' }],
+      lawyer: [{ from: 'them', text: `您好，马爱国先生。我是遗嘱执行人。您有 ${days} 天。请允许我提醒您：别把钱扔了，也别过桥。` }],
       chad: [{ from: 'them', text: '先生，我是查德，华尔街分析师。我的模型显示市场会涨。至于为什么，模型里写了，但没有人看得懂。' }],
       merc: [{ from: 'them', text: '尊敬的客户：我们提供“非洲小国大项目”一站式解决方案。保密加密邮件，绝不退款。' }],
       game: [{ from: 'them', text: '【系统公告】您曾经游玩过的《指尖帝国》将在 7 天后关服。关服前充值，是史上最干净的确定性支出。' }],
@@ -256,13 +303,20 @@
   }
 
   function openModal(html, extraClass = '') {
-    $('#modal-root').innerHTML = `<div class="modal-backdrop" data-close="modal"><div class="modal ${extraClass}">${html}</div></div>`;
+    $('#modal-root').innerHTML = `<div class="modal-backdrop" ${lockedModal ? '' : 'data-close="modal"'}><div class="modal ${extraClass}">${html}</div></div>`;
     sfx('click');
   }
 
   function closeModal() {
     $('#modal-root').innerHTML = '';
     activeTrade = null;
+    lockedModal = false;
+  }
+
+  function syncSettingsUI() {
+    $('#btn-sound').textContent = soundOn ? '♪' : '×';
+    $('#btn-sound').setAttribute('aria-label', soundOn ? '关闭声音' : '打开声音');
+    $$('[data-speed]').forEach(b => b.classList.toggle('active', Number(b.dataset.speed) === speed));
   }
 
   function modalHeader(title, closeLabel = '关闭') {
@@ -417,6 +471,10 @@
   }
 
   function renderTitle() {
+    const mode = D.modes.find(m => m.id === selectedMode) || D.modes[0];
+    const dayWords = { 30: '三十', 180: '一百八十', 365: '三百六十五' };
+    $('#title-premise').innerHTML = `你继承了十个亿。<br>${dayWords[mode.days] || mode.days}天，账户必须归零，一分不剩。`;
+    $('#title-stamp').innerHTML = `${mode.days}<br><span>DAYS</span><br>TO ZERO`;
     $('#mode-list').innerHTML = D.modes.map(m => `
       <button class="mode-card ${m.id === selectedMode ? 'selected' : ''}" data-mode="${m.id}">
         <strong>${m.name}</strong><span class="mode-tag">${m.tag}</span>
@@ -426,6 +484,7 @@
     $('#title-ending-count').textContent = `${meta.endings.length} / ${Object.keys(D.endings).length}`;
     $('#title-conspiracy-count').textContent = `${meta.conspiracies.length} / ${D.conspiracies.length}`;
     $('#btn-continue').classList.toggle('hidden', !hasSave());
+    syncSettingsUI();
   }
 
   function startNewGame(modeId) {
@@ -443,6 +502,8 @@
   function renderIntro() {
     const line = D.intro[introIndex];
     if (!line) return finishIntro(false);
+    const dayWords = { 30: '三十', 180: '一百八十', 365: '三百六十五' };
+    const displayText = line.text.replace('一百八十天', (dayWords[state.days] || state.days) + '天');
     const portrait = $('#intro-portrait');
     if (line.speaker === 'lawyer') portrait.innerHTML = '<img src="assets/lawyer.jpg" alt="律师">';
     else portrait.innerHTML = '<img src="assets/hero.jpg" alt="马爱国">';
@@ -455,7 +516,7 @@
     const textEl = $('#intro-text');
     textEl.textContent = '';
     textEl.classList.add('typing');
-    introFullText = line.text;
+    introFullText = displayText;
     let i = 0;
     clearInterval(introTimer);
     introTimer = setInterval(() => {
@@ -528,6 +589,9 @@
           <div class="help-card"><h4>颜色的价值观</h4><p>红色是燃烧、是成绩。进账用灰色显示，因为那是坏消息。市场上涨也是坏消息。</p></div>
           <div class="help-card"><h4>保底路线</h4><p>高级餐厅每口花掉当前资产的 3%。不看新闻也能通关，只是会有点撑。</p></div>
           <div class="help-card"><h4>失败也有收获</h4><p>周目结束按燃烧比例发放永久天赋值。下一局可以升级胃口、精力和人才上限。</p></div>
+          <div class="help-card"><h4>人物与地点支线</h4><p>人才卡片里的“聊聊近况”和每个地点的首次打卡都有独立选择。某些选择会改变结局，某些只会让律师更头疼。</p></div>
+          <div class="help-card"><h4>声望与曝光</h4><p>声望影响项目、竞选和公众评价；曝光会带来机会，也会放大丑闻。两者都会在办公桌汇报中显示。</p></div>
+          <div class="help-card"><h4>负债与余波</h4><p>律师可提供过桥贷，借得越多，每日利息越重。部分事件会在几天后寄来后续，记得回来收信。</p></div>
         </div>
         <div class="modal-actions"><button class="btn btn-primary" data-close-modal>明白了，开始花钱</button></div>
       </div>`);
@@ -687,8 +751,8 @@
   function toggleSound() {
     soundOn = !soundOn;
     if (masterGain) masterGain.gain.value = soundOn ? 0.18 : 0;
-    $('#btn-sound').textContent = soundOn ? '♪' : '×';
-    $('#btn-sound').setAttribute('aria-label', soundOn ? '关闭声音' : '打开声音');
+    saveSettings();
+    syncSettingsUI();
     if (soundOn) { initAudio(); sfx('click'); }
   }
 
@@ -839,12 +903,14 @@
         <div class="loyalty-track"><div class="loyalty-fill" style="width:${data.loyalty}%;background:${data.loyalty < 30 ? 'var(--red)' : 'var(--green)'}"></div></div>
         <div class="talent-meta"><span>${project ? '正在负责：' + project.name : '待命中'}</span><span>签约金 ${money(t.sign)}</span></div>
         <div class="talent-card-actions">
+          <button class="mini-btn" data-talent-scene="${id}">${state.talentScenesDone[id] ? '支线已完成' : '聊聊近况'}</button>
           <button class="mini-btn" data-gift="${id}">送礼 +15 忠诚</button>
-          <select class="mini-btn" data-assign="${id}">
-            <option value="">委派项目…</option>
-            ${D.projects.map(p => `<option value="${p.id}" ${data.assigned === p.id ? 'selected' : ''}>${p.name}</option>`).join('')}
-          </select>
+          <button class="mini-btn" data-assign="${id}">委派项目</button>
         </div>
+        <select class="mini-btn" data-assign="${id}" aria-label="委派${esc(t.name)}到项目">
+          <option value="">当前：${project ? esc(project.name) : '待命中'}</option>
+          ${D.projects.map(p => `<option value="${p.id}" ${data.assigned === p.id ? 'selected' : ''}>${p.name}</option>`).join('')}
+        </select>
       </div>`;
     }).join('');
     const active = state.projects.map(ap => {
@@ -907,8 +973,82 @@
     renderReport();
   }
 
+  function showTalentScene(id) {
+    const scene = D.talentScenes[id];
+    const talent = getTalent(id);
+    if (!scene || !state.talents[id]) return;
+    if (state.talentScenesDone[id]) {
+      openModal(`${modalHeader(talent.name + ' · 近况')}<div class="modal-body"><p>${esc(scene.choices.find(c => c.id === state.talentScenesDone[id]).result)}</p><div class="modal-actions"><button class="btn btn-primary" data-close-modal>知道了</button></div></div>`);
+      return;
+    }
+    showEvent({
+      kicker: 'OFFICE SIDE STORY · ' + talent.tag,
+      title: scene.title,
+      text: scene.text,
+      art: talent.name,
+      choices: scene.choices.map(c => ({ label: c.label, effect: () => resolveTalentScene(id, c.id) }))
+    });
+  }
+
+  function resolveTalentScene(id, choiceId) {
+    const data = state.talents[id];
+    const scene = D.talentScenes[id];
+    const choice = scene && scene.choices.find(c => c.id === choiceId);
+    if (!data || !choice || state.talentScenesDone[id]) return;
+    const spend = (amount) => amount > 0 ? trySpend(amount, scene.title) : true;
+    const loyalty = (amount) => { data.loyalty = clamp(data.loyalty + amount, 0, 100); };
+    let result = choice.result;
+    if (id === 'winthrop' && choiceId === 'audit') { if (!spend(1000000)) return; loyalty(10); state.storyFlags.catTrust = true; }
+    else if (id === 'winthrop') { if (!spend(3000000)) return; loyalty(15); state.exposure += 5; }
+    else if (id === 'bobby' && choiceId === 'fund') {
+      if (!spend(2000000)) return;
+      if (chance(0.5)) { income(6000000, '大鲍比烧烤分红'); result += ' 烧烤店真的盈利了，进账 600 万。'; }
+      else loyalty(8);
+    } else if (id === 'bobby') { if (!spend(200000)) return; state.talents.bobby.loyalty = clamp(state.talents.bobby.loyalty + 15, 0, 100); talentIds().filter(t => t !== 'bobby').forEach(t => { state.talents[t].loyalty = clamp(state.talents[t].loyalty + 5, 0, 100); }); state.reputation += 3; }
+    else if (id === 'raj' && choiceId === 'sponsor') { if (!spend(2000000)) return; loyalty(15); state.storyFlags.projectEfficiency = 0.1; }
+    else if (id === 'raj') { state.energy = Math.max(0, state.energy - 2); loyalty(15); }
+    else if (id === 'vikram' && choiceId === 'fund') { if (!spend(5000000)) return; state.exposure += 20; state.reputation += 5; state.storyFlags.projectCost = 0.1; }
+    else if (id === 'vikram') { loyalty(-8); state.ap = Math.min(maxAP(), state.ap + 1); }
+    else if (id === 'willie' && choiceId === 'match') { if (!spend(3000000)) return; state.reputation += 10; state.storyFlags.catTrust = true; }
+    else if (id === 'willie') { loyalty(5); state.storyFlags.catAdvisor = true; }
+    else if (id === 'dzone' && choiceId === 'chain') { if (!spend(2000000)) return; state.exposure += 15; talentIds().forEach(t => { state.talents[t].loyalty = clamp(state.talents[t].loyalty + 5, 0, 100); }); }
+    else if (id === 'dzone') {
+      if (!spend(5000000)) return;
+      if (chance(0.5)) { income(12000000, 'D-区专辑版税'); result += ' 专辑爆红，版税进账 1200 万。'; }
+      else income(2000000, 'D-区专辑版税');
+    } else if (id === 'wolf' && choiceId === 'casino') { if (!spend(4000000)) return; if (chance(0.45)) { income(12000000, '祖先愿景分红'); result += ' 赌场居然盈利了，进账 1200 万。'; } else loyalty(5); }
+    else if (id === 'wolf') { if (!spend(500000)) return; state.energy = clamp(state.energy + 3, 0, 10); loyalty(12); }
+    else if (id === 'carlos' && choiceId === 'family') { if (!spend(1000000)) return; state.reputation += 5; talentIds().forEach(t => { state.talents[t].loyalty = clamp(state.talents[t].loyalty + 5, 0, 100); }); state.storyFlags.familyEmpire = true; }
+    else if (id === 'carlos') loyalty(8);
+    else if (id === 'linda' && choiceId === 'heli') { if (!spend(8000000)) return; state.exposure += 20; state.reputation -= 4; loyalty(10); }
+    else if (id === 'linda') { if (!spend(2000000)) return; state.reputation += 12; }
+    else if (id === 'ivan' && choiceId === 'team') { if (!spend(10000000)) return; state.exposure += 15; state.storyFlags.expensiveTaste = true; }
+    else if (id === 'ivan') { if (!spend(4000000)) return; state.marketBoosts.push({ asset: 'ART', amount: 0.08 }); }
+    else if (id === 'chad' && choiceId === 'model') { if (!spend(1000000)) return; const a = pick(D.assets); state.researchTip = { asset: a.id, dir: chance(0.6) ? 1 : -1, day: state.day }; }
+    else if (id === 'chad') { if (!spend(2000000)) return; state.reputation += 4; }
+    else if (id === 'guru' && choiceId === 'enlighten') { if (!spend(1000000)) return; state.reputation += 15; state.storyFlags.enlightened = true; achieve('enlightened', '电子开悟'); }
+    else if (id === 'guru') { income(2000000, '能量发票退票'); state.reputation += 3; loyalty(-10); }
+    state.talentScenesDone[id] = choiceId;
+    addMessage('talents', result);
+    addLog(`${getTalent(id).name}支线 · ${scene.title}`);
+    achieve('first_office_story', '办公室故事');
+    toast(result, 'good');
+    renderComputerTab();
+    renderReport();
+    updateHUD();
+    saveGame();
+  }
+
   function assignTalent(id, projectId) {
     if (!state.talents[id]) return;
+    const previous = state.talents[id].assigned;
+    if (previous && previous !== projectId) {
+      const oldProject = state.projects.find(p => p.projectId === previous);
+      if (oldProject) {
+        oldProject.assigned = oldProject.assigned.filter(t => t !== id);
+        recalculateProject(oldProject);
+      }
+    }
     state.talents[id].assigned = projectId || null;
     if (projectId) {
       let ap = state.projects.find(p => p.projectId === projectId);
@@ -917,8 +1057,10 @@
         if (!trySpend(p.cost, '启动项目 · ' + p.name)) { state.talents[id].assigned = null; return; }
         ap = { projectId, daysLeft: p.duration, totalDays: p.duration, invested: p.cost, profitChance: p.profit, assigned: [id] };
         state.projects.push(ap);
+        recalculateProject(ap);
       } else if (!ap.assigned.includes(id)) {
         ap.assigned.push(id);
+        recalculateProject(ap);
       }
       toast(getTalent(id).name + '已委派至' + getProject(projectId).name + '。');
     }
@@ -926,12 +1068,20 @@
     saveGame();
   }
 
+  function recalculateProject(ap) {
+    const p = getProject(ap.projectId);
+    const assigned = ap.assigned.map(id => getTalent(id)).filter(Boolean);
+    const ability = assigned.length ? assigned.reduce((sum, t) => sum + t.ability, 0) / assigned.length : 2;
+    ap.profitChance = clamp(p.profit + (ability - 3) * 0.05 + Math.max(-0.05, Math.min(0.05, state.reputation / 1000)) + (state.storyFlags.expensiveTaste ? 0.03 : 0), 0.1, 0.9);
+  }
+
   function startProject(projectId) {
     const p = getProject(projectId);
     if (state.projects.some(x => x.projectId === projectId)) { toast('这个项目已经在运行了。请不要重复制造麻烦。', 'bad'); return; }
     if (!trySpend(p.cost, '启动项目 · ' + p.name)) return;
     const ability = talentCount() ? talentIds().reduce((s, id) => s + getTalent(id).ability, 0) / talentCount() : 2;
-    state.projects.push({ projectId, daysLeft: p.duration, totalDays: p.duration, invested: p.cost, profitChance: clamp(p.profit + (ability - 3) * 0.05, 0.1, 0.85), assigned: [] });
+    state.projects.push({ projectId, daysLeft: p.duration, totalDays: p.duration, invested: p.cost, profitChance: p.profit, assigned: [] });
+    recalculateProject(state.projects[state.projects.length - 1]);
     toast('项目已启动。它可能会成为摇钱树，请做好心理准备。');
     renderComputerTab();
     saveGame();
@@ -955,7 +1105,15 @@
   }
 
   function maybeRefreshAuction() {
-    if (!state || state.auction.active || state.day < state.auction.nextDay) return;
+    if (!state) return;
+    if (state.auction.active) {
+      if (state.day < state.auction.nextDay) return;
+      state.auction = { active: false, items: [], nextDay: state.day + 5 };
+      addMessage('lawyer', '上一场拍卖的临时展柜已撤走。没卖掉的拍品被贴上“勿动”，暂时没人知道它们归谁。');
+      addLog('拍卖会散场 · 未成交拍品退库');
+      return;
+    }
+    if (state.day < state.auction.nextDay) return;
     const items = [];
     const pool = [...D.auctionItems];
     for (let i = 0; i < 3; i++) items.push(clone(pool.splice(randInt(0, pool.length - 1), 1)[0]));
@@ -968,11 +1126,12 @@
     if (!item) return;
     const cost = item.base * 1.2;
     if (!trySpend(cost, '拍卖 · ' + item.name)) return;
-    state.auctionOwned.push({ name: item.name, cost, dueDay: state.day + 3, mult: rand(item.mult[0], item.mult[1]) });
+    state.auctionOwned.push({ name: item.name, cost, dueDay: state.day + 3, mult: rand(item.mult[0], item.mult[1]), appraisal: item.appraisal, aftermath: item.aftermath });
     state.auction.items.splice(index, 1);
     if (!state.auction.items.length) state.auction.active = false;
     sfx('stamp');
-    toast('落槌！' + item.name + '归您了。三天后见分晓。');
+    toast(`落槌！${item.name}归您了。${item.appraisal}`, 'good');
+    addMessage('lawyer', `拍卖行补充鉴定：${item.appraisal}`);
     renderAuction($('#computer-content'));
     saveGame();
   }
@@ -1050,7 +1209,7 @@
     const messages = state.messages[currentContact] || [];
     let actions = '';
     if (currentContact === 'lawyer') {
-      actions = phoneButton('ask-rules', '询问两条规则') + phoneButton('ask-status', '询问遗产进度');
+      actions = phoneButton('ask-rules', '询问两条规则') + phoneButton('ask-status', '询问遗产进度') + phoneButton('loan', '申请过桥贷 · 2000 万') + (state.debt > 0 ? phoneButton('repay', '偿还过桥贷') : '');
     } else if (currentContact === 'chad') {
       actions = phoneButton('research', `购买公开研报 · ${money(500000)}`) + phoneButton('chad-smalltalk', '聊聊市场');
     } else if (currentContact === 'merc') {
@@ -1105,6 +1264,21 @@
       completed = true;
     } else if (action === 'ask-status') {
       addMessage('lawyer', `目前是第 ${state.day} 天，剩余 ${remainingDays()} 天。您的燃烧进度 ${pct(burnProgress())}。${burnProgress() < 30 ? '请允许我建议您加快速度。' : '继续保持，别突然发财。'}`, 'player');
+      completed = true;
+    } else if (action === 'loan') {
+      income(20000000, '遗嘱执行人过桥贷');
+      state.debt += 22000000;
+      state.exposure += 3;
+      addMessage('lawyer', '过桥贷到账 2000 万，本金与手续费合计 2200 万。您可以把它花掉，但别忘了，借来的钱也是坏消息。', 'player');
+      toast('过桥贷到账。负债 +2200 万，律师建议您别高兴得太早。', 'good');
+      completed = true;
+    } else if (action === 'repay') {
+      const amount = Math.min(state.debt, Math.max(0, state.cash));
+      if (amount <= 0) { toast('没有可偿还的现金。先处理一些资产。', 'bad'); return; }
+      if (!pay(amount, '偿还过桥贷')) return;
+      state.debt = Math.max(0, state.debt - amount);
+      addMessage('lawyer', `已偿还 ${money(amount)}。剩余负债 ${money(state.debt)}。您做了今天最不像败家的事。`, 'player');
+      toast(`偿还 ${money(amount)}，剩余负债 ${money(state.debt)}。`, 'good');
       completed = true;
     } else if (action === 'research') {
       if (!trySpend(500000, '查德公开研报')) return;
@@ -1218,7 +1392,7 @@
     if (type === 'rally') c.rally++;
     if (type === 'media') { c.media++; c.scandal += 0.6; }
     c.spent += cfg.cost;
-    c.poll = clamp(c.poll + gain + rand(-0.3, 0.3), 0, 99);
+    c.poll = clamp(c.poll + gain + rand(-0.3, 0.3) + state.reputation / 100 + state.exposure / 250, 0, 99);
     addMessage('campaign', `${cfg.label}投入 ${money(cfg.cost)}，民调变为 ${pct(c.poll)}。${type === 'media' ? '小报很友好，但账本留了下来。' : '效果立竿见影，至少今天是这样。'}`, 'player');
     toast(`民调 ${pct(c.poll)}。离白宫又近了一步，也可能离丑闻近了一步。`);
     return true;
@@ -1229,6 +1403,73 @@
     heli: [31, 17], park: [51, 36], deck: [69, 43], restaurant: [45, 52],
     times: [61, 56], broadway: [39, 64], exchange: [58, 69], foot: [66, 79], shop: [42, 87]
   };
+
+  const MAP_STORIES = {
+    foot: {
+      kicker: 'FOOT MASSAGE · 深夜档', title: '师傅问起您的职业', art: 'THE PAIN IS THE POINT',
+      text: '洗脚师傅按到您的足底，眉头一皱：“先生，您最近是不是总做违背良心的决定？”您说花钱不算。他点头，按断了您一根思考的弦。',
+      choices: [
+        { label: '加 20 万小费，请他忘掉刚才的话', effect: () => { if (trySpend(200000, '洗脚封口费')) { state.reputation += 2; toast('师傅收下钱，说您的脚比他见过的客户都干净。'); } } },
+        { label: '坦白这是家族传统', effect: () => { state.energy = clamp(state.energy + 2, 0, 10); state.reputation += 1; toast('师傅很感动，送您一张下次再来券。可惜败家券用不上。'); } }
+      ]
+    },
+    park: {
+      kicker: 'CENTRAL PARK · 捐赠长椅', title: '鸽子见证了您的慷慨', art: 'FOR THE BIRDS',
+      text: '长椅铭牌刻好了。鸽子排队验收，其中一只站上铭牌，像在剪彩。律师提醒您：市政府不接受用鸽子抵税。',
+      choices: [
+        { label: '买 10 万高级鸽粮，搞一场发布会', effect: () => { if (trySpend(100000, '中央公园鸽粮')) { state.reputation += 4; state.exposure += 5; toast('鸽粮品牌方转发了您的照片，并称您为最有爱心的富豪。'); } } },
+        { label: '把铭牌改成“致所有前任”', effect: () => { state.exposure += 8; state.reputation -= 2; toast('游客开始打卡。您的前任们则开始换电话号码。'); } }
+      ]
+    },
+    times: {
+      kicker: 'TIMES SQUARE · 全城直播', title: '大屏只有十秒', art: 'LOOK AT ME',
+      text: '广告公司说十秒足够传达一个伟大想法。您提出放自己的脸。对方沉默后回答：钱到位，想法也可以很伟大。',
+      choices: [
+        { label: '花 500 万，让脸占满九秒', effect: () => { if (trySpend(5000000, '时代广场个人广告')) { state.exposure += 15; state.reputation += 6; toast('全城都看见了您的脸。至少有九秒认为您是大人物。', 'good'); } } },
+        { label: '最后改文案：“其实也没那么有钱”', effect: () => { state.exposure += 10; state.reputation += 4; toast('谦虚文案意外走红。网友说您是装穷界的天花板。'); } }
+      ]
+    },
+    deck: {
+      kicker: 'ROOFTOP 101 · 云端社交', title: '把曼哈顿踩在脚下', art: 'ABOVE IT ALL',
+      text: '您在第一百层举办私人酒会。客人称赞景色，您称赞自己。楼下的街道像一张账单，每一格都花过您的钱。',
+      choices: [
+        { label: '开一瓶 200 万的香槟，喷泉模式', effect: () => { if (trySpend(2000000, '云端香槟喷泉')) { state.exposure += 12; state.reputation += 3; toast('香槟雨下了三层。保洁员的加班费另计。', 'good'); } } },
+        { label: '关掉音乐，安静看五分钟', effect: () => { state.energy = clamp(state.energy + 2, 0, 10); state.reputation += 2; toast('您第一次发现，安静也是一种昂贵的消费。'); } }
+      ]
+    },
+    exchange: {
+      kicker: 'WALL STREET · 公开表演', title: '钟声为您而鸣', art: 'BUY THE SIGNAL',
+      text: '交易所工作人员问您要不要敲钟。您问敲钟能不能让股票上涨。他说不能，但能让不明真相的人以为您能。',
+      choices: [
+        { label: '包下安全演练，气势要做足', effect: () => { if (trySpend(1000000, '交易所安全演练')) { state.exposure += 15; state.echoBoost += 0.1; toast('警报响了三次，市场没有上涨，但您的回响概率上升了。', 'good'); } } },
+        { label: '认真回答三个财经问题', effect: () => { state.reputation += 5; addMessage('chad', '您在电视上说得太对了。我已经把您的回答抄进研报，标题是《他好像真的懂》。'); toast('查德把您的发言做成了研报。数据为零，信心满分。'); } }
+      ]
+    },
+    broadway: {
+      kicker: 'BROADWAY · 首演夜', title: '掌声需要预订', art: 'PLEASE CLAP',
+      text: '音乐剧进入彩排。投资人坚持加一场“雨中告白”，因为雨伞可以做成周边。编剧说这不像爱情，像防水材料广告。',
+      choices: [
+        { label: '加 100 万重写结局，观众要happy ending', effect: () => { if (trySpend(1000000, '百老汇快乐结局')) { state.reputation += 6; addMessage('lawyer', '音乐剧结局改了，主角把钱花光后幸福地破产。观众起立鼓掌，律师没有。'); toast('编剧含泪改写。至少这次，主角破产得很有尊严。'); } } },
+        { label: '让演员即兴发挥，说不定是艺术', effect: () => { if (chance(0.5)) { state.reputation += 8; toast('即兴演出被评论家称为后现代杰作。编剧决定以后都即兴。'); } else { state.reputation -= 3; toast('即兴演出包括演员现场向投资人要工资。艺术非常真实。'); } } }
+      ]
+    },
+    shop: {
+      kicker: 'DOWNTOWN · 救活一家店', title: '老店学会了直播', art: 'SMALL BUSINESS, BIG DEBT',
+      text: '您盘下的老店终于开张。老板坚持保留手写价签，直到第一位网红问能不能用触屏。老板盯着那部手机，像在看一张外星地图。',
+      choices: [
+        { label: '投 50 万找网红探店', effect: () => { if (trySpend(500000, '老店网红营销')) { state.exposure += 12; state.reputation += 3; toast('视频爆了。招牌咖啡卖到断货，手写价签成了最贵的装饰。', 'good'); } } },
+        { label: '不追流量，请街坊免费喝一杯', effect: () => { state.reputation += 7; state.exposure += 3; toast('街坊们说这店傻得可爱。口碑没有算法，但能续杯。'); } }
+      ]
+    }
+  };
+
+  function showMapStory(id) {
+    const story = MAP_STORIES[id];
+    if (!story || state.storyFlags.mapStories?.[id]) return;
+    state.storyFlags.mapStories = state.storyFlags.mapStories || {};
+    state.storyFlags.mapStories[id] = true;
+    showEvent({ ...story, kicker: story.kicker });
+  }
 
   function openMap() {
     if (!state) return;
@@ -1280,7 +1521,8 @@
     detail.innerHTML = `
       <div class="location-char">${loc.char}</div><span class="location-area">${loc.area} · MANHATTAN</span><h3>${loc.name}</h3><p>${loc.desc}</p>
       <div class="location-costs"><span class="cost-chip">现金<strong>${loc.cost ? money(loc.cost) : '按口计'}</strong></span><span class="cost-chip">行动点<strong>${apCost}</strong></span><span class="cost-chip">精力<strong>-1</strong></span></div>
-      ${id !== 'restaurant' ? `<button class="btn btn-primary location-action" data-location-action="${id}">出发 · ${loc.name}</button>` : ''}
+      ${id !== 'restaurant' ? `<button class="btn btn-primary location-action" data-location-action="${id}" ${state.visitedToday[id] ? 'disabled' : ''}>${state.visitedToday[id] ? '今日已打卡 · 明天再来' : '出发 · ' + loc.name}</button>` : ''}
+      ${state.storyFlags.mapStories?.[id] ? '<div class="location-note">这里的支线已完成。曼哈顿记得您来过。</div>' : ''}
       ${extra}`;
   }
 
@@ -1320,9 +1562,12 @@
   function visitLocation(id) {
     const loc = D.mapLocations.find(l => l.id === id);
     if (!loc) return;
+    if (id !== 'restaurant' && state.visitedToday[id]) { toast('今天已经去过这里了。同一条街，不用买两次单。'); return; }
     if (loc.cost && !canAfford(loc.cost)) { toast('余额不足。这个街区暂时不属于您。', 'bad'); return; }
-    if (!ensureVisit(id)) return;
+    if (state.ap < locationAPCost(id)) { toast('行动点不够了。您今晚已经够忙了，明天再说。', 'bad'); return; }
+    if (state.energy <= 0) { toast('精力耗尽。去洗脚城恢复一下，或者直接睡觉。', 'bad'); return; }
     if (loc.cost && !trySpend(loc.cost, loc.name)) return;
+    if (!ensureVisit(id)) return;
     if (id === 'foot') {
       state.energy = clamp(state.energy + 3 + runTalentLevel('foot'), 0, 10);
       toast(`洗脚完成。精力恢复到 ${Math.round(state.energy)}。师傅说，人生就像脚底，路还长。`, 'good');
@@ -1349,6 +1594,7 @@
     } else if (id === 'heli') {
       helicopterChallenge();
     }
+    if (id !== 'heli') showMapStory(id);
     sfx('spend');
     renderMapDetail(id);
     renderMapNodes();
@@ -1377,21 +1623,28 @@
   }
 
   function finalBinge() {
-    if (!state || state.ended) return;
+    if (!state || state.ended || state._finalEventShown) return;
+    state.billPending = true;
     state.settling = true;
     const available = spendableBalance();
-    if (available <= 0) { state.settling = false; toast('没有可动用的资产。锁仓合约还没到期。', 'bad'); return; }
-    pay(available, '最后一顿 · 包场清空');
+    if (available > 0) pay(available, '最后一顿 · 包场清空');
     state.settling = false;
-    if (balance() > 1 || balance() < -1) { toast('仍有资产或负债无法结清。等合约到期再来。', 'bad'); return; }
-    state.billPending = true;
+    if (balance() > 1 || balance() < -1) {
+      if (available <= 0) toast('没有可动用的资产。锁仓合约还没到期，先把锁仓处理掉。', 'bad');
+      state.billPending = false;
+      return;
+    }
+    state._finalEventShown = true;
     state.pendingEnding = selectWinEnding();
     sfx('win');
     showEvent({
       kicker: 'THE LAST DOLLAR',
       title: '最后一块钱，终于花出去了。',
-      text: '餐厅经理为您包下整间厨房。账单长得像一卷卫生纸，但最后一行清清楚楚：余额，零。律师合上账本，第一次没有皱眉。窗外，曼哈顿的灯还亮着。',
+      text: available > 0
+        ? '餐厅经理为您包下整间厨房。账单长得像一卷卫生纸，但最后一行清清楚楚：余额，零。律师合上账本，第一次没有皱眉。窗外，曼哈顿的灯还亮着。'
+        : '最后一笔钱早已花光。律师翻到空白页，郑重写下“结清”。餐厅经理问要不要加收服务费，律师说那是坏消息，不是账单。',
       art: 'BALANCE: $0',
+      locked: true,
       choices: [{ label: '合上账本，看看这一切意味着什么', effect: () => triggerEnding(selectWinEnding()) }]
     });
   }
@@ -1419,6 +1672,7 @@
 
   /* Events */
   function showEvent(config) {
+    lockedModal = !!config.locked;
     openModal(`
       <div class="modal event-modal">
         <div class="event-art">${esc(config.art || 'BLAH BLAH BLAH')}</div>
@@ -1459,16 +1713,89 @@
         { label: '举报这是诈骗', effect: () => { state.reputation += 3; toast('警方感谢您。对方换了一个号码，又打来了。'); } },
         { label: '跟着对方念出神秘暗号', effect: () => { state.violations++; toast('暗号是“蓝色星期二”。律师认为这没有任何意义，扣您三天。', 'bad'); checkEndingNow(); } }
       ]
+    },
+    {
+      kicker: 'ESTATE PRINTING · 遗嘱加印', title: '遗嘱打印机卡纸了', art: 'PLEASE INSERT SOUL',
+      text: '律师带来一台新打印机，说以后账单、遗嘱和道歉信可以一次打印。机器吐出一张纸：“您将在花光十个亿后获得幸福。”您问它依据是什么，它开始无限加纸。',
+      choices: [
+        { label: '买 30 万豪华纸盒，结束打印噩梦', effect: () => { if (trySpend(300000, '遗嘱打印机纸盒')) { state.reputation += 3; toast('机器终于安静。律师把第一张纸裱起来，题为《机器也会画饼》。'); } }, followUp: { delay: 1, id: 'printer' } },
+        { label: '断电，拔墨盒，给它一点现实', effect: () => { state.reputation -= 2; state.energy += 1; toast('机器停了。律师说，这是您今天最像总裁的一次决定。'); } }
+      ]
+    },
+    {
+      kicker: 'LUXURY BUNKER · 开发商推销', title: '曼哈顿地下防空洞样板间', art: 'THE END IS NIGH, OPEN HOUSE',
+      text: '开发商邀请您参观“末日豪宅”。地下室有健身房、影院和一座假天空。销售说，世界毁灭后，这里依然是曼哈顿。您问物业费会不会也毁灭，他笑了。',
+      choices: [
+        { label: '买 2000 万末日套房，附赠逃生舱', effect: () => { if (trySpend(20000000, '末日豪宅')) { state.exposure += 15; state.reputation -= 2; toast('销售说您是今晚最有远见的人。毕竟别人只关心明天。', 'good'); } }, followUp: { delay: 2, id: 'bunker' } },
+        { label: '反问：“世界都毁灭了，你找谁收物业费？”', effect: () => { state.reputation += 4; addMessage('lawyer', '开发商被您问沉默了。他说做这行十年，第一次有人考虑售后。'); toast('销售当场给您打了九折。您没买，但赢了。'); } }
+      ]
+    },
+    {
+      kicker: 'PIGEON FUNERAL · 城市礼仪', title: '一只鸽子的葬礼', art: 'COO COO, AMEN',
+      text: '中央公园的鸽子“董事长”去世了。鸟友群给您发来讣告，称它是“一位有翅膀的梦想家”。追悼会采用AA制，但您可以自愿成为那个A。',
+      choices: [
+        { label: '赞助 50 万，鸽子也配拥有体面', effect: () => { if (trySpend(500000, '董事长鸽子葬礼')) { state.reputation += 5; state.exposure += 5; toast('葬礼放飞了一群白鸽。它们似乎是来砸场子的。', 'good'); } } },
+        { label: '只送花，不送钱', effect: () => { state.reputation += 2; toast('花圈上写着：感谢您为本市鸟类经济做出的贡献。') ; } },
+        { label: '询问能否收购鸟友群', effect: () => { state.exposure += 8; state.reputation -= 3; toast('群主把您移出群聊。您失去了进入鸟界高层的唯一机会。'); } }
+      ]
+    },
+    {
+      kicker: 'WELLNESS SEMINAR · 呼吸税', title: '一堂价值三万的呼吸课', art: 'INHALE. EXHALE. PAY.',
+      text: '灵修大师说，纽约人呼吸太浅，是因为忘记为空气付费。他邀请您参加“高阶呼吸工作坊”，学费三万，包含一次深呼吸和一张证书。',
+      choices: [
+        { label: '交 3 万，考取呼吸证书', effect: () => { if (trySpend(30000, '高阶呼吸课')) { state.reputation += 3; state.energy = clamp(state.energy + 2, 0, 10); toast('证书上写着：恭喜您掌握了呼吸。大师建议下次学习憋气。'); } } },
+        { label: '当场深呼吸，证明天赋', effect: () => { state.energy = clamp(state.energy + 1, 0, 10); state.reputation += 1; toast('大师说您很有慧根，然后推销了进阶班。'); } },
+        { label: '问他能不能替全纽约人呼吸', effect: () => { state.reputation += 4; toast('大师沉默很久，说这个项目需要天使投资。您承认找错人了。'); } }
+      ]
+    },
+    {
+      kicker: 'AI DIVORCE · 算法律师', title: '您的律师被AI起诉了', art: 'OBJECTION, YOUR HONOR',
+      text: '律师协会通知，一位客户起诉自己的AI律师，理由是“它在离婚案中建议我先把房子烧了”。AI律师反诉客户侮辱算法。法院要求双方先证明自己不是机器人。',
+      choices: [
+        { label: '赞助 100 万，推动AI律师独立', effect: () => { if (trySpend(1000000, 'AI律师独立基金')) { state.exposure += 12; state.reputation += 4; toast('AI律师发表独立宣言，第一句话是请求增加算力。'); } } },
+        { label: '帮人类律师写反驳状 · 50 万', effect: () => { if (trySpend(500000, '人类律师反击基金')) { state.reputation += 6; addMessage('lawyer', '谢谢您的五十万。我会亲自写反驳状，用纸，证明我是人类。'); toast('律师很感动。他说纸张的触感让他重新相信正义。'); } } },
+        { label: '建议双方先做个家庭会议', effect: () => { state.reputation += 2; toast('AI律师给人类律师发了368页会议纪要。家庭会议失败了。'); } }
+      ]
     }
   ];
+
+  const FOLLOW_UP_EVENTS = {
+    printer: {
+      kicker: 'PRINTER RECEIPT · 后续', title: '打印机寄来了保修单', art: 'HAPPINESS NOT COVERED',
+      text: '保修单上写着：机器造成的纸张浪费不予理赔，造成的幸福不在保修范围。最后一行还有一行小字：请为您的灵魂续费。',
+      choices: [
+        { label: '付 10 万延保，图个心安', effect: () => { if (trySpend(100000, '灵魂延保')) { state.reputation += 2; toast('延保生效。机器承诺下次卡纸前先通知您。'); } } },
+        { label: '把保修单也喂给打印机', effect: () => { state.energy = Math.max(0, state.energy - 1); toast('打印机吐出一句“谢谢”。您确定它说的是谢谢。'); } }
+      ]
+    },
+    bunker: {
+      kicker: 'BUNKER DELIVERY · 后续', title: '逃生舱里放着一本手册', art: 'APOCALYPSE, ASSEMBLED',
+      text: '手册第一页写着：如遇世界末日，请先阅读说明书。您翻开第二页，发现第一页就是说明书。窗外一切正常，只有您的账户在末日。',
+      choices: [
+        { label: '组织一次末日演习 · 100 万', effect: () => { if (trySpend(1000000, '末日演习')) { state.reputation += 5; toast('全团队戴防毒面具开会。律师说这是他参加过最清醒的董事会。'); } } },
+        { label: '把假天空调成阴天，真实一点', effect: () => { state.exposure += 5; toast('客户很喜欢。销售说阴天版末日豪宅更好卖，因为希望更贵。'); } }
+      ]
+    }
+  };
 
   function maybeTriggerEvent() {
     if (!state || state.ended || state.eventToday || state.billPending) return;
     if (isModalOpen() || !$('#screen-desk').classList.contains('active')) return;
-    if (!chance(0.35)) return;
+    if (!chance(0.35 + Math.min(0.2, state.exposure / 500))) return;
     state.eventToday = true;
-    const ev = clone(pick(RANDOM_EVENTS));
+    const ev = pick(RANDOM_EVENTS);
     showEvent(ev);
+  }
+
+  function maybeTriggerFollowUp() {
+    if (!state || state.ended || state.eventToday || state.billPending || isModalOpen() || !$('#screen-desk').classList.contains('active')) return;
+    const index = state.followUps.findIndex(f => f.dueDay <= state.day);
+    if (index < 0) return;
+    const follow = state.followUps.splice(index, 1)[0];
+    const event = FOLLOW_UP_EVENTS[follow.eventId];
+    if (!event) return;
+    state.eventToday = true;
+    showEvent(event);
   }
 
   function chooseEvent(index) {
@@ -1476,6 +1803,7 @@
     if (!choice) return;
     closeModal();
     choice.effect();
+    if (choice.followUp) state.followUps.push({ dueDay: state.day + (choice.followUp.delay || 1), eventId: choice.followUp.id });
     saveGame();
   }
 
@@ -1588,7 +1916,7 @@
 
     state.projects.slice().forEach(ap => {
       const p = getProject(ap.projectId);
-      let daily = p.daily * (1 + 0.2 * runTalentLevel('project'));
+      let daily = p.daily * (1 + 0.2 * runTalentLevel('project')) * (1 - (state.storyFlags.projectEfficiency || 0)) * (1 + (state.storyFlags.projectCost || 0));
       const assigned = ap.assigned.map(id => getTalent(id)).filter(Boolean);
       const slacking = assigned.some(t => state.talents[t.id] && state.talents[t.id].loyalty < 30);
       if (slacking) daily *= 0.5;
@@ -1603,12 +1931,19 @@
       if (ap.daysLeft <= 0) {
         state.projects = state.projects.filter(x => x !== ap);
         if (chance(ap.profitChance)) {
-          const ret = ap.invested * p.ret;
+          const ret = ap.invested * p.ret * (1 + (state.storyFlags.projectEfficiency || 0));
           income(ret, p.name + '投资回报');
-          addMessage('lawyer', `我必须遗憾地通知您，${p.name}赚钱了。进账 ${money(ret)}。您离目标又远了一点。`);
-          addLog(`${p.name}意外盈利 · ${money(ret)}`);
+          const story = p.success || '项目意外盈利。律师对此表示遗憾。';
+          addMessage('lawyer', story);
+          addMessage('talents', story);
+          addLog(`${p.name}意外盈利 · ${money(ret)} · ${story}`);
+          toast(`${p.name}结算 · ${story} 进账 ${money(ret)}。`, 'good');
         } else {
-          addLog(`${p.name}失败 · 钱烧得很干净`);
+          const story = p.failure || '项目失败了。钱烧得很干净。';
+          addMessage('lawyer', story);
+          addMessage('talents', story);
+          addLog(`${p.name}失败 · ${story}`);
+          toast(`${p.name}结算 · ${story}`);
         }
       }
     });
@@ -1632,7 +1967,9 @@
       if (item.dueDay <= state.day) {
         const value = item.cost * item.mult;
         income(value, '拍卖品转手 · ' + item.name);
-        toast(`${item.name}估值 ${item.mult.toFixed(2)}×，转手得到 ${money(value)}。`, value > item.cost ? 'good' : '');
+        const aftermath = item.aftermath || '拍卖行说，艺术品的故事比艺术品本身更值钱。';
+        toast(`${item.name}估值 ${item.mult.toFixed(2)}×，转手得到 ${money(value)}。${aftermath}`, value > item.cost ? 'good' : '');
+        addMessage('lawyer', aftermath);
         return false;
       }
       return true;
@@ -1657,13 +1994,18 @@
     }
 
     if (state.campaign.active && !state.campaign.result) {
-      state.campaign.poll = clamp(state.campaign.poll + rand(-0.6, 0.8), 0, 99);
+      state.campaign.poll = clamp(state.campaign.poll + rand(-0.6, 0.8) + state.reputation / 500, 0, 99);
       state.campaign.opponent = clamp(state.campaign.opponent + rand(-1.2, 1.2), 20, 60);
       if (state.conspiracyToday.id === 'reptile' && chance(0.08)) state.campaign.poll = Math.max(0, state.campaign.poll - 3);
+      if (state.exposure >= 80 && chance(0.15)) {
+        state.campaign.scandal += 0.5;
+        addMessage('lawyer', '您的曝光度过高，小报开始翻旧账。律师建议您要么少露面，要么多交朋友。');
+      }
     }
 
     state.energy = clamp(state.energy + 1 + energyLevel() * 0.2, 0, 10);
     state.satiety = Math.max(0, state.satiety - 25);
+    state.exposure = Math.max(0, state.exposure - 1);
     state.history.push({ day: state.day, newsHit: chance(0.37), balance: balance() });
     state.pendingEnding = checkEnding();
   }
@@ -1678,6 +2020,34 @@
       state.prices[a.id] = Math.max(0.01, state.prices[a.id] * (1 + change));
     });
 
+    const conspiracyEffects = {
+      area51: ['MSTK', 0.06], illuminati: ['BULL', 0.04], moonfake: ['MOON', -0.08],
+      kennedy: ['ART', 0.03], '911': ['UES', -0.05], pizza: ['DOGE', 0.07],
+      elvis: ['ART', 0.04], mj: ['ART', 0.04], einstein: ['MSTK', 0.05],
+      obama: ['BULL', -0.03], chip: ['BULL', -0.06], bio: ['BULL', 0.03], bigfoot: ['DOGE', 0.05]
+    };
+    const effect = conspiracyEffects[state.conspiracyToday.id];
+    if (effect && chance(0.45)) {
+      state.prices[effect[0]] *= 1 + effect[1];
+      state.pendingEcho = `“${state.conspiracyToday.name}”传闻影响市场，${getAsset(effect[0]).name}出现异动。专家说这纯属巧合，随后修改了“巧合”的定义。`;
+    }
+
+    state.marketBoosts = (state.marketBoosts || []).filter(b => {
+      const asset = getAsset(b.asset);
+      if (!asset) return false;
+      state.prices[b.asset] *= 1 + b.amount;
+      state.pendingEcho = `${asset.name}受到办公室资源影响，走势异常强劲。分析师把原因归结为“那个人又开始花钱了”。`;
+      return false;
+    });
+
+    if (state.researchTip && state.researchTip.day === state.day) {
+      const tip = state.researchTip;
+      const change = tip.dir * rand(0.018, 0.032);
+      state.prices[tip.asset] *= 1 + change;
+      state.pendingEcho = `查德的公开研报应验了：${getAsset(tip.asset).name}${tip.dir > 0 ? '上涨' : '下跌'} ${pct(Math.abs(change) * 100)}。他说这是模型的力量，您觉得也可能是天气。`;
+      state.researchTip = null;
+    }
+
     if (chance(0.03)) {
       const a = pick(D.assets);
       state.prices[a.id] *= rand(1.08, 1.18);
@@ -1685,7 +2055,7 @@
     }
 
     if (state.echoCandidate && state.echoCandidate.day === state.day) {
-      if (chance(0.7 + state.echoBoost)) {
+      if (chance(0.7 + clamp(state.echoBoost, 0, 0.3))) {
         const { assetId, side } = state.echoCandidate;
         const move = rand(0.08, 0.15);
         if (side === 'buy') state.prices[assetId] *= 1 + move;
@@ -1706,6 +2076,14 @@
     const earned = incomes.reduce((s, l) => s + l.amount, 0);
     const net = spent - earned;
     const rate = state.dayTarget > 0 ? net / state.dayTarget * 100 : 0;
+    if (state._lastBillDay !== state.day) {
+      state._lastBillDay = state.day;
+      state.lastBillRate = rate;
+      state.dayStreak = rate >= 100 ? (state.dayStreak || 0) + 1 : 0;
+      state.bestStreak = Math.max(state.bestStreak || 0, state.dayStreak);
+      if (state.dayStreak === 3) achieve('streak3', '连续三日超额燃烧');
+      if (state.dayStreak === 7) achieve('streak7', '燃烧周冠军');
+    }
     state.billData = { expenses, incomes, spent, earned, net, rate };
     $('#bill-date').textContent = `DAY ${String(state.day).padStart(3, '0')} · ${state.mode === 'hard' ? '极限模式' : state.mode === 'story' ? '叙事模式' : '标准模式'}`;
     $('#bill-target').textContent = money(state.dayTarget);
@@ -1713,7 +2091,7 @@
     $('#bill-incomes').innerHTML = incomes.length ? incomes.map(l => `<div class="bill-line"><span>${esc(l.label)}</span><strong>+${money(l.amount)}</strong></div>`).join('') : '<div class="bill-empty">没有进账。真是完美的一天。</div>';
     $('#bill-net').textContent = money(Math.abs(net));
     $('#bill-net').classList.toggle('negative', net < 0);
-    $('#bill-rate').textContent = `达成率 ${pct(rate, 0)}${net < 0 ? ' · 今天赚钱了，真是坏消息' : ''}`;
+    $('#bill-rate').textContent = `达成率 ${pct(rate, 0)}${net < 0 ? ' · 今天赚钱了，真是坏消息' : ''}${state.dayStreak > 1 ? ' · 连续 ' + state.dayStreak + ' 天达标' : ''}`;
     $('#bill-remaining').textContent = money(balance());
     $('#bill-tomorrow').textContent = money(balance() > 0 ? balance() / Math.max(1, remainingDays() - 1) : 0);
     $('#bill-stamp').classList.toggle('hidden', rate < 100);
@@ -1790,14 +2168,19 @@
     renderReport();
     updateTicker();
     saveGame();
-    setTimeout(maybeTriggerEvent, 1400);
+    setTimeout(maybeTriggerFollowUp, 1400);
+    setTimeout(maybeTriggerEvent, 2400);
   }
 
   function checkEnding() {
+    if (state.campaign.active && state.campaign.result === 'loss' && state.day >= state.campaign.electionDay) return 'electionLoss';
+    if (state.campaign.active && state.campaign.result === 'scandal' && state.day >= state.campaign.electionDay) return 'scandal';
+    if (state.campaign.active && state.campaign.result === 'reptile' && state.day >= state.campaign.electionDay) return 'reptile';
+    if (state.campaign.active && state.campaign.result === 'puppet' && state.day >= state.campaign.electionDay) return 'puppet';
+    if (state.campaign.active && !state.campaign.result && state.day >= state.campaign.electionDay) return resolveElection();
     if (balance() <= 1 && balance() > -1) return selectWinEnding();
     if (balance() >= 2e9) return 'monster';
     if (balance() <= -5e7) return 'bankrupt';
-    if (state.campaign.active && !state.campaign.result && state.day >= state.campaign.electionDay) return resolveElection();
     if (talentCount() >= 3 && talentIds().every(id => state.talents[id].loyalty <= 0)) return 'betrayal';
     if (state.day >= state.days) return 'miser';
     return null;
@@ -1813,6 +2196,9 @@
 
   function selectWinEnding() {
     if (state.campaign.active && state.campaign.result === 'win' && balance() <= 0) return 'president';
+    if (state.storyFlags.catTrust && state.charity > 0) return 'trust';
+    if (state.storyFlags.familyEmpire) return 'family';
+    if (state.storyFlags.enlightened) return 'enlightened';
     if (state.totalSpent > 0 && state.charity / state.totalSpent >= 0.4) return 'charity';
     if (talentCount() > 0 && talentIds().every(id => state.talents[id].loyalty >= 95) && state.violations === 0) return 'empire';
     if (state.largestSpend >= 200000000) return 'legend';
@@ -1833,7 +2219,25 @@
   }
 
   function triggerEnding(id) {
-    if (!state || state.ended) return;
+    if (!state) return;
+    if (state.ended) {
+      if (id !== 'exile') return;
+      const ending = D.endings.exile;
+      state.endingId = 'exile';
+      paused = true;
+      closeModal();
+      if (!meta.endings.includes('exile')) { meta.endings.push('exile'); saveMeta(); }
+      $('#ending-type').textContent = 'EASTER EGG';
+      $('#ending-title').textContent = ending.title;
+      $('#ending-sub').textContent = ending.sub;
+      $('#ending-desc').textContent = ending.desc;
+      $('#ending-stats').innerHTML = `<div><span>经历天数</span><strong>${state.day}</strong></div><div><span>燃烧进度</span><strong>${pct(burnProgress())}</strong></div><div><span>团队人数</span><strong>${talentCount()}</strong></div>`;
+      $('#ending-reward').textContent = '结局图鉴已收录。这次不再重复发放永久天赋值，律师说人情账不能算两遍。';
+      $('#ending-actions').innerHTML = `<button id="btn-restart" class="btn btn-primary">再来一局</button><button id="btn-ending-home" class="btn btn-ghost">返回标题</button>`;
+      showScreen('ending');
+      sfx('lose');
+      return;
+    }
     const ending = D.endings[id] || D.endings.spend;
     state.ended = true;
     state.endingId = id;
@@ -1916,6 +2320,7 @@
     });
     $$('[data-speed]').forEach(b => b.addEventListener('click', () => {
       speed = Number(b.dataset.speed);
+      saveSettings();
       $$('[data-speed]').forEach(x => x.classList.toggle('active', x === b));
       paused = false;
       $('#btn-pause').textContent = 'Ⅱ';
@@ -1940,6 +2345,8 @@
       if (e.target.closest('[data-recruit]')) { recruitTalent(); return; }
       const gift = e.target.closest('[data-gift]');
       if (gift) { giftTalent(gift.dataset.gift); return; }
+      const talentScene = e.target.closest('[data-talent-scene]');
+      if (talentScene) { showTalentScene(talentScene.dataset.talentScene); return; }
       const project = e.target.closest('[data-project]');
       if (project) { startProject(project.dataset.project); return; }
       const recall = e.target.closest('[data-recall]');
@@ -2002,7 +2409,8 @@
       ${modalHeader('办公桌汇报')}
       <div class="modal-body">
         <p style="font-size:14px;line-height:2">${lines}</p>
-        <div class="location-note">当前项目 ${state.projects.length} 个 · 今日已花 ${money(state.ledger.filter(l => l.type === 'expense').reduce((s, l) => s + l.amount, 0))} · 今日进账 ${money(state.ledger.filter(l => l.type === 'income').reduce((s, l) => s + l.amount, 0))}</div>
+        <div class="location-note">当前项目 ${state.projects.length} 个 · 声望 ${Math.round(state.reputation)} · 曝光 ${Math.round(state.exposure)} · 负债 ${money(state.debt)} · 连续达标 ${state.dayStreak || 0} 天</div>
+        <div class="location-note">剧情进度：人才支线 ${Object.keys(state.talentScenesDone || {}).length}/${D.talents.length} · 地点支线 ${Object.keys(state.storyFlags.mapStories || {}).length}/${Object.keys(MAP_STORIES).length} · 待处理余波 ${state.followUps.length} 条</div>
         <p style="margin-top:16px">“先生，我必须说，您今天的燃烧率是 ${money(burnRate())}。如果我是您，我会先看看报纸，再决定要不要相信这句话。”</p>
         <div class="modal-actions"><button class="btn btn-primary" data-close-modal>知道了，继续花钱</button></div>
       </div>`);
