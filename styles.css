@@ -389,6 +389,8 @@ img { display: block; max-width: 100%; }
 .trade-btn.buy { border-color: var(--red); color: var(--red); }
 .trade-btn:hover { background: var(--ink); color: var(--paper); }
 .trade-panel { grid-column: 1 / -1; border-top: 1px dashed var(--line); padding-top: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.trade-quote { flex: 1 1 220px; display: flex; flex-direction: column; font-size: 11px; color: var(--ink-soft); }
+.trade-quote strong { color: var(--red); font-size: 15px; }
 .amount-chip { border: 1px solid var(--line); background: var(--paper); padding: 6px 10px; font-size: 11px; }
 .amount-chip:hover { border-color: var(--red); color: var(--red); }
 .market-note { margin-top: 14px; font-size: 11px; color: var(--ink-faint); padding: 10px 12px; background: var(--paper-2); border-left: 3px solid var(--gold); }
@@ -440,21 +442,26 @@ select.mini-btn { flex: 1 1 100%; margin-top: 5px; min-width: 0; }
 .collection-card .collection-event { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); color: var(--red); }
 
 /* Phone */
-.phone-layout { display: grid; grid-template-columns: 220px 1fr; gap: 18px; }
-.contact-list { border-right: 1px solid var(--line); padding-right: 14px; }
+.phone-modal { width: min(760px, 100%); height: min(720px, calc(100dvh - 48px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))); display: flex; flex-direction: column; overflow: hidden; }
+.phone-modal .modal-body { flex: 1; min-height: 0; display: flex; padding: 18px; }
+.phone-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 18px; }
+.contact-list { min-height: 0; overflow-y: auto; border-right: 1px solid var(--line); padding-right: 14px; }
 .contact { width: 100%; display: flex; gap: 10px; align-items: center; background: transparent; border: 0; border-bottom: 1px solid var(--line); padding: 11px 6px; text-align: left; color: var(--ink); }
 .contact:hover, .contact.active { background: var(--paper-2); }
 .contact-avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--ink); color: var(--paper); display: grid; place-items: center; font-family: var(--serif); flex: 0 0 34px; }
 .contact strong { display: block; font-size: 12px; }
 .contact span { font-size: 9px; color: var(--ink-faint); }
-.thread { min-height: 360px; display: flex; flex-direction: column; }
-.thread-head { border-bottom: 1px solid var(--line); padding-bottom: 10px; margin-bottom: 14px; }
+.thread { min-height: 0; display: flex; flex-direction: column; }
+.thread-head { flex: 0 0 auto; border-bottom: 1px solid var(--line); padding-bottom: 10px; margin-bottom: 10px; }
 .thread-head h3 { font-family: var(--serif); margin: 0; font-size: 19px; }
 .thread-head p { margin: 0; font-size: 10px; }
-.message { max-width: 86%; padding: 10px 13px; background: var(--paper-2); border: 1px solid var(--line); font-size: 12px; line-height: 1.8; margin-bottom: 10px; align-self: flex-start; }
-.message.from-player { align-self: flex-end; background: var(--red-soft); border-color: #ddb8ac; }
+.thread-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; padding: 0 4px 10px 0; scroll-behavior: auto; }
+.message { max-width: 86%; padding: 10px 13px; background: var(--paper-2); border: 1px solid var(--line); font-size: 12px; line-height: 1.8; margin-bottom: 10px; align-self: flex-start; overflow-wrap: anywhere; }
+.message.from-them { border-radius: 14px 14px 14px 3px; }
+.message.from-player { align-self: flex-end; background: var(--red-soft); border-color: #ddb8ac; border-radius: 14px 14px 3px 14px; }
+.message-author { display: block; margin-bottom: 3px; font-size: 9px; font-weight: 700; letter-spacing: .08em; opacity: .62; }
 .message.system { align-self: center; max-width: 100%; background: transparent; border: 0; color: var(--ink-faint); font-size: 10px; text-align: center; }
-.thread-actions { display: flex; gap: 7px; flex-wrap: wrap; margin-top: auto; padding-top: 12px; }
+.thread-actions { flex: 0 0 auto; display: flex; gap: 7px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--line); background: var(--paper-light); }
 .thread-actions .mini-btn { flex: 0 0 auto; padding: 8px 12px; }
 
 /* Event / challenge */
@@ -506,7 +513,7 @@ select.mini-btn { flex: 1 1 100%; margin-top: 5px; min-width: 0; }
   .mode-panel { padding: 24px; }
   .desk-stats { grid-template-columns: 1.2fr 1fr 1fr; }
   .stat-resources { display: none; }
-  .mobile-schedule { position: relative; z-index: 3; display: grid; grid-template-columns: repeat(4, 1fr); margin: 8px 24px 0; background: rgba(24,22,18,.82); border: 1px solid rgba(243,238,226,.16); backdrop-filter: blur(12px); }
+  .mobile-schedule { position: relative; z-index: 3; display: grid; grid-template-columns: repeat(5, 1fr); margin: 8px 24px 0; background: rgba(24,22,18,.82); border: 1px solid rgba(243,238,226,.16); backdrop-filter: blur(12px); }
   .mobile-schedule span { padding: 7px 8px; border-right: 1px solid rgba(243,238,226,.12); color: #a99f8e; font-size: 9px; text-align: center; }
   .mobile-schedule span:last-child { border-right: 0; }
   .mobile-schedule strong { display: block; margin-top: 1px; color: #eee6d6; font-family: var(--hand); font-size: 14px; white-space: nowrap; }
@@ -622,7 +629,7 @@ select.mini-btn { flex: 1 1 100%; margin-top: 5px; min-width: 0; }
   .ending-stats strong { font-size: 19px; }
 
   .modal-backdrop { padding: 0; align-items: flex-end; }
-  .modal { width: 100%; max-height: calc(100dvh - env(safe-area-inset-bottom, 0px)); border-radius: 10px 10px 0 0; }
+  .modal { width: 100%; max-height: calc(100dvh - env(safe-area-inset-bottom, 0px)); border-radius: 10px 10px 0 0; animation: none; }
   .computer-modal { height: calc(100dvh - env(safe-area-inset-bottom, 0px)); max-height: calc(100dvh - env(safe-area-inset-bottom, 0px)); border-radius: 0; }
   .modal-head { padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 14px; }
   .modal-body { padding: 18px 16px calc(18px + env(safe-area-inset-bottom, 0px)); }
@@ -642,10 +649,17 @@ select.mini-btn { flex: 1 1 100%; margin-top: 5px; min-width: 0; }
   .trade-buttons { grid-column: 2; grid-row: 2 / 4; }
   .trade-panel { grid-column: 1 / -1; }
   .talent-roster, .project-grid, .backtest-grid, .collection-grid { grid-template-columns: 1fr; }
-  .phone-layout { grid-template-columns: 1fr; }
-  .contact-list { display: flex; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 0 0 8px; }
+  .phone-modal { height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
+  .phone-modal .modal-body { padding: 12px; }
+  .phone-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 10px; }
+  .contact-list { display: flex; flex: 0 0 auto; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--line); padding: 0 0 8px; }
   .contact { min-width: 120px; border-bottom: 0; border-right: 1px solid var(--line); }
-  .thread { min-height: 300px; }
+  .thread { min-height: 0; }
+  .thread-head { margin-bottom: 8px; }
+  .thread-scroll { padding-right: 2px; }
+  .message { max-width: 92%; font-size: 13px; margin-bottom: 8px; }
+  .thread-actions { max-height: 34dvh; overflow-y: auto; }
+  .thread-actions .mini-btn { flex: 1 1 auto; }
   .help-grid { grid-template-columns: 1fr; }
   .ending-collection { grid-template-columns: 1fr; }
   .phone-call { top: calc(60px + env(safe-area-inset-top, 0px)); right: max(10px, env(safe-area-inset-right, 0px)); width: min(290px, calc(100vw - 20px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))); }
@@ -709,6 +723,8 @@ select.mini-btn { flex: 1 1 100%; margin-top: 5px; min-width: 0; }
 }
 
 @media (max-height: 520px) and (orientation: landscape) {
+  .title-screen, .ending-screen, .desk-screen { overflow-y: auto; overflow-x: hidden; }
+  .title-layout, .ending-card { min-height: max-content; }
   .topbar { height: calc(44px + env(safe-area-inset-top, 0px)); }
   .title-layout { padding-top: calc(58px + env(safe-area-inset-top, 0px)); padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)); gap: 28px; }
   .title-kicker { margin-bottom: 10px; }
